@@ -57,15 +57,27 @@ def coop_kb():
 async def handle_coop_text(update, context, low, text):
     if update.effective_chat.id not in ALLOWED or low not in WORDS:
         return False
+    url = state_get("coop_url")
+    if not url:
+        try:
+            from services.coop_article import coop_article_sync
+            url = await coop_article_sync()
+        except Exception:
+            log.exception("coop article")
     sent = False
-    try:
-        from handlers.finance import _send_photo
-        from services.coop_card import coop_card
-        if len(coop_text()) <= 1024:
-            await _send_photo(update.effective_message, coop_card, coop_text(), reply_markup=coop_kb(), key="coop_cover")
+    if url:
+        kb = InlineKeyboardMarkup([[InlineKeyboardButton("📄 Читать статью", url=url)],
+                                   [InlineKeyboardButton("💬 Написать @swagslave", url="https://t.me/swagslave")],
+                                   [InlineKeyboardButton("✍️ Подать заявку", callback_data="coop:apply")]])
+        try:
+            from handlers.finance import _send_photo
+            from services.coop_card import coop_card
+            await _send_photo(update.effective_message, coop_card,
+                              "🤝 <b>Сотрудничество</b>\nВыплаты за видео и аудиторию: условия, правила и как получить деньги, в статье по кнопке.",
+                              reply_markup=kb, key="coop_cover")
             sent = True
-    except Exception:
-        log.exception("coop cover")
+        except Exception:
+            log.exception("coop cover")
     if not sent:
         await reply(update, coop_text(), reply_markup=coop_kb())
     await reply(update, gifts_text())
