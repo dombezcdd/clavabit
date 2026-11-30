@@ -36,3 +36,29 @@ def shop_price(it):
     except Exception:
         pass
     return max(1, int(it["price"] * mult)) + SHOP_EXTRA
+
+
+BIZ_MAX_GIFT_STARS = 50     # владельцам бизнеса нельзя покупать подарки дороже этого (в звёздах)
+
+
+def _stars_col():
+    from database.db import db
+    try:
+        db.execute("ALTER TABLE shop_items ADD COLUMN stars INTEGER DEFAULT 0")
+        db.commit()
+    except Exception:
+        pass
+
+
+def item_stars(it):
+    """Цена подарка в звёздах (0 — владелец ещё не указал)."""
+    try:
+        return int(it["stars"] or 0)
+    except Exception:
+        return 0
+
+
+def biz_blocked(uid, it):
+    """True, если у игрока есть бизнес, а подарок дороже лимита."""
+    from services.jobs import has_business
+    return has_business(uid) and item_stars(it) > BIZ_MAX_GIFT_STARS

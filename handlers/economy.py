@@ -70,6 +70,8 @@ async def cmd_duels(update, context):
 
 @group_only
 async def cmd_shop(update, context):
+    from services.economy import _stars_col, biz_blocked, item_stars
+    _stars_col()
     items = db.execute("SELECT * FROM shop_items WHERE active=1 ORDER BY id").fetchall()
     if not items:
         return await reply(update, "🛍 Магазин пока пуст. Админы добавят товары командой "
@@ -77,7 +79,11 @@ async def cmd_shop(update, context):
     lines = [f"🛍 <b>Магазин подарков</b>\nТвой баланс: <b>{coins_of(update.effective_user.id)}</b> {COIN}\n"]
     for it in items:
         stock = "" if it["stock"] < 0 else f" · осталось {it['stock']}"
-        lines.append(f"<b>{it['id']}.</b> {esc(it['name'])} — {shop_price(it)} {COIN}{stock}")
+        st = f" · {item_stars(it)}⭐" if item_stars(it) else ""
+        lock = " 🔒" if biz_blocked(update.effective_user.id, it) else ""
+        lines.append(f"<b>{it['id']}.</b> {esc(it['name'])} — {shop_price(it)} {COIN}{st}{stock}{lock}")
+    if any(biz_blocked(update.effective_user.id, it) for it in items):
+        lines.append("\n🔒 У владельцев бизнеса нет доступа к подаркам дороже 50⭐")
     lines.append("\nКупить: «купить 1» (номер товара). Приз выдаёт владелец вручную")
     await reply(update, "\n".join(lines))
 
@@ -94,6 +100,11 @@ async def cmd_buy(update, context):
         return await reply(update, "Нет такого товара. Список: «магазин»")
     if it["stock"] == 0:
         return await reply(update, "Товар закончился 😔")
+    from services.economy import _stars_col, biz_blocked
+    _stars_col()
+    it = db.execute("SELECT * FROM shop_items WHERE id=?", (it["id"],)).fetchone()
+    if biz_blocked(me.id, it):
+        return await reply(update, "🔒 Пока у тебя есть бизнес, подарки дороже 50⭐ недоступны. Доступны более дешёвые подарки")
     left = gift_left(urow(me.id))
     if left > 0:
         return await reply(update, f"🎁 После покупки подарка нужна пауза: следующий можно купить через {fmt_minutes(left // 60 + 1)}")

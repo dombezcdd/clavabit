@@ -108,6 +108,14 @@ async def on_market_btn(update, context):
         return await q.answer("Лот уже продан или снят", show_alert=True)
     if m["seller"] == me.id:
         return await q.answer("Это твой лот", show_alert=True)
+    try:
+        from services.economy import _stars_col, biz_blocked
+        _stars_col()
+        si = db.execute("SELECT * FROM shop_items WHERE name=? LIMIT 1", (m["item"],)).fetchone()
+        if si and biz_blocked(me.id, si):
+            return await q.answer("Пока у тебя есть бизнес, подарки дороже 50⭐ недоступны", show_alert=True)
+    except Exception:
+        pass
     gl = gift_left(urow(me.id))
     if gl > 0:
         return await q.answer(f"Пауза после покупки подарка ещё {gl // 3600 + 1} ч", show_alert=True)

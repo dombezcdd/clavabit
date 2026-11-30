@@ -102,6 +102,15 @@ async def handle_rent_text(update, context, low, text):
         return True
     if not is_owner(me):
         return False
+    ms = re.match(r"^звёзды\s+товара\s+(\d+)\s+(\d+)$", low.replace("звезды", "звёзды"))
+    if ms:
+        from services.economy import _stars_col
+        _stars_col()
+        db.execute("UPDATE shop_items SET stars=? WHERE id=?", (int(ms.group(2)), int(ms.group(1))))
+        db.commit()
+        await reply(update, f"⭐ Товар №{ms.group(1)}: {ms.group(2)} звёзд. Владельцам бизнеса "
+                            + ("он недоступен 🔒" if int(ms.group(2)) > 50 else "доступен"))
+        return True
     m = ADD_RE.match(text.strip())
     if m or low.startswith("аренда убрать") or low == "аренды":
         _init()
