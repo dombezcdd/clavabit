@@ -29,6 +29,7 @@ from handlers.farm import on_farm_btn
 from handlers.needs import on_needs_btn
 from handlers.rent import on_rent_btn
 from handlers.minigames2 import on_ttt_btn
+from handlers.minigames import on_hang_btn
 from handlers.petbattle import on_pb_btn
 from handlers.casino_games import on_cg_btn
 from handlers.payments import cmd_stars, on_pay_btn, on_paid, on_precheckout
@@ -183,6 +184,7 @@ def main():
     app.add_handler(CallbackQueryHandler(on_needs_btn, pattern=r"^nd:"))
     app.add_handler(CallbackQueryHandler(on_rent_btn, pattern=r"^rn:"))
     app.add_handler(CallbackQueryHandler(on_ttt_btn, pattern=r"^tt:"))
+    app.add_handler(CallbackQueryHandler(on_hang_btn, pattern=r"^hg:"))
     app.add_handler(CallbackQueryHandler(on_pb_btn, pattern=r"^pb:"))
     app.add_handler(CallbackQueryHandler(on_pay_btn, pattern=r"^pay:"))
     app.add_handler(PreCheckoutQueryHandler(on_precheckout))

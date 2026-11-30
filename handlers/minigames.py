@@ -88,6 +88,105 @@ def hang_mask(g):
     return " ".join(c if c in g["opened"] else "_" for c in g["word"])
 
 
+RU = "абвгдежзийклмнопрстуфхцчшщъыьэюя"
+GALLOWS = ["😀", "😐", "😕", "😟", "😨", "😰", "😱", "💀"]
+
+
+def hang_text(g, final=None):
+    mistakes = len(g["wrong"])
+    used = " ".join(sorted(g["opened"] | g["wrong"])) or "пока нет"
+    head = f"🪢 <b>Виселица</b> {GALLOWS[min(mistakes, HANG_MAX)]}  ошибок: {mistakes}/{HANG_MAX}"
+    body = f"\n\n<code>{hang_mask(g)}</code>\n\n🔤 Использованные: {used}"
+    if final:
+        return head + body + "\n\n" + final
+    return head + body + "\n\nНажимай буквы кнопками или пиши букву / слово целиком"
+
+
+def hang_kb(g):
+    used = g["opened"] | g["wrong"]
+    row, rows = [], []
+    for ch in RU:
+        mark = "✖" if ch in g["wrong"] else ("✔" if ch in g["opened"] else ch.upper())
+        row.append(InlineKeyboardButton(mark, callback_data=f"hg:{ch}"))
+        if len(row) == 8:
+            rows.append(row)
+            row = []
+    if row:
+        rows.append(row)
+    return InlineKeyboardMarkup(rows)
+
+
+async def hang_edit(bot, chat_id, g, final=None):
+    mid = g.get("msg")
+    kb = None if final else hang_kb(g)
+    try:
+        if mid:
+            await bot.edit_message_text(hang_text(g, final), chat_id=chat_id, message_id=mid, parse_mode=HTML, reply_markup=kb)
+            return
+    except Exception as ex:
+        if "not modified" in str(ex).lower():
+            return
+        log.warning("hang edit: %r", ex)
+    m = await bot.send_message(chat_id, hang_text(g, final), parse_mode=HTML, reply_markup=kb)
+    g["msg"] = m.message_id
+
+
+async def hang_finish(bot, chat_id, g, uid=None, name=None, lost=False):
+    GAMES.pop(chat_id, None)
+    if lost:
+        await hang_edit(bot, chat_id, g, f"💀 Виселица победила. Слово было: <b>{g['word']}</b>")
+        await game_end(bot, g)
+        return
+    db.execute("INSERT INTO game_wins(user_id,wins) VALUES(?,1) ON CONFLICT(user_id) DO UPDATE SET wins=wins+1", (uid,))
+    db.commit()
+    war_add(uid, PTS_WIN)
+    w = db.execute("SELECT wins FROM game_wins WHERE user_id=?", (uid,)).fetchone()["wins"]
+    g["opened"] |= set(g["word"])
+    await hang_edit(bot, chat_id, g, f"🏆 {link(uid, name)} побеждает! Слово «{g['word']}». Побед в играх: {w}")
+    g.setdefault("players", set()).add(uid)
+    await game_end(bot, g)
+
+
+async def hang_guess(bot, chat_id, g, uid, name, guess):
+    """Молча применяет букву или слово: сообщение игры правится, новых сообщений нет."""
+    g.setdefault("players", set()).add(uid)
+    if guess == g["word"]:
+        return await hang_finish(bot, chat_id, g, uid, name)
+    if len(guess) != 1 or not guess.isalpha() or guess in g["opened"] or guess in g["wrong"]:
+        return
+    if guess in g["word"]:
+        g["opened"].add(guess)
+        if all(c in g["opened"] for c in g["word"]):
+            return await hang_finish(bot, chat_id, g, uid, name)
+    else:
+        g["wrong"].add(guess)
+        if len(g["wrong"]) >= HANG_MAX:
+            return await hang_finish(bot, chat_id, g, lost=True)
+    await hang_edit(bot, chat_id, g)
+
+
+async def on_hang_btn(update, context):
+    q = update.callback_query
+    chat_id = q.message.chat_id
+    g = GAMES.get(chat_id)
+    if not g or g["kind"] != "hang" or time.time() > g["until"]:
+        return await q.answer("Игра уже закончилась", show_alert=True)
+    ch = (q.data or "").split(":")[-1]
+    if ch in g["opened"] or ch in g["wrong"]:
+        return await q.answer("Эта буква уже была")
+    await q.answer()
+    await hang_guess(context.bot, chat_id, g, q.from_user.id, disp(q.from_user), ch)
+
+
+async def _announce(bot, chat_id, text):
+    g = GAMES.get(chat_id)
+    if g and g["kind"] == "hang":
+        m = await bot.send_message(chat_id, hang_text(g), parse_mode=HTML, reply_markup=hang_kb(g))
+        g["msg"] = m.message_id
+    else:
+        await bot.send_message(chat_id, text, parse_mode=HTML)
+
+
 async def game_end(bot, g):
     for u in set(g.get("players", set())):
         try:
@@ -165,7 +264,7 @@ async def on_game_btn(update, context):
     if not ok:
         return await q.answer(text, show_alert=True)
     await q.answer()
-    await context.bot.send_message(q.message.chat_id, text, parse_mode=HTML)
+    await _announce(context.bot, q.message.chat_id, text)
 
 
 async def games_text(update, context, clean, text):
@@ -203,7 +302,10 @@ async def games_text(update, context, clean, text):
         return True
     if clean in GAME_START:
         ok, txt = game_launch(chat_id, me.id, GAME_START[clean])
-        await reply(update, txt)
+        if ok:
+            await _announce(context.bot, chat_id, txt)
+        else:
+            await reply(update, txt)
         return True
     if not g:
         return False
@@ -222,30 +324,7 @@ async def games_text(update, context, clean, text):
         await game_win(update, me.id, disp(me), f"Слово «{g['word']}». ", context.bot, g)
         return True
     if kind == "hang":
-        if clean == g["word"]:
-            GAMES.pop(chat_id, None)
-            await game_win(update, me.id, disp(me), f"Слово «{g['word']}». ", context.bot, g)
-            return True
-        if len(clean) == 1 and clean.isalpha():
-            g.setdefault("players", set()).add(me.id)
-            if clean in g["opened"] or clean in g["wrong"]:
-                return True
-            if clean in g["word"]:
-                g["opened"].add(clean)
-                if all(c in g["opened"] for c in g["word"]):
-                    GAMES.pop(chat_id, None)
-                    await game_win(update, me.id, disp(me), f"Слово «{g['word']}». ", context.bot, g)
-                else:
-                    await reply(update, f"✅ Есть такая буква!\n<code>{hang_mask(g)}</code>")
-            else:
-                g["wrong"].add(clean)
-                left = HANG_MAX - len(g["wrong"])
-                if left <= 0:
-                    GAMES.pop(chat_id, None)
-                    await game_end(context.bot, g)
-                    await reply(update, f"💀 Виселица победила. Слово было: <b>{g['word']}</b>")
-                else:
-                    await reply(update, f"❌ Нет такой буквы. Осталось ошибок: {left}\n"
-                                        f"<code>{hang_mask(g)}</code>")
+        if clean == g["word"] or (len(clean) == 1 and clean.isalpha()):
+            await hang_guess(context.bot, chat_id, g, me.id, disp(me), clean)
             return True
     return False

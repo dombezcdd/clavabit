@@ -58,35 +58,6 @@ async def handle_games2_text(update, context, low, text):
         await reply(update, f"❌⭕ {link(me.id, disp(me))} зовёт {link(opp.id, disp(opp))} сыграть в крестики-нолики. Принимаешь?",
                     reply_markup=kb)
         return True
-    # угадай число
-    if low in ("угадай число", "угадайка"):
-        if chat in GUESS and GUESS[chat]["end"] > time.time():
-            await reply(update, "🔢 Раунд уже идёт: пиши числа от 1 до 100")
-            return True
-        GUESS[chat] = {"n": random.randint(1, 100), "end": time.time() + GUESS_SEC, "tries": {}}
-        await reply(update, f"🔢 <b>Угадай число от 1 до 100!</b>\nПиши число в чат (у каждого {GUESS_TRIES} попыток, {GUESS_SEC // 60} мин). "
-                            f"Подскажу «больше» или «меньше». Приз: {GUESS_PRIZE} {COIN}")
-        return True
-    g = GUESS.get(chat)
-    if g and low.isdigit() and 1 <= len(low) <= 3:
-        if g["end"] < time.time():
-            GUESS.pop(chat, None)
-            return False
-        used = g["tries"].get(me.id, 0)
-        if used >= GUESS_TRIES:
-            return True
-        g["tries"][me.id] = used + 1
-        v = int(low)
-        if v == g["n"]:
-            GUESS.pop(chat, None)
-            touch(me)
-            give_coins(me.id, GUESS_PRIZE)
-            db.execute("UPDATE users SET game_pts=game_pts+1 WHERE user_id=?", (me.id,))
-            db.commit()
-            await reply(update, f"🎉 {link(me.id, disp(me))} угадал(а): <b>{v}</b>! +{GUESS_PRIZE} {COIN} и 1 игровое очко")
-        else:
-            await update.effective_message.reply_text("⬆️ Больше" if v < g["n"] else "⬇️ Меньше")
-        return True
     return False
 
 
