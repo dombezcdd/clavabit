@@ -36,6 +36,36 @@ def record(uid, win, day):
     db.execute("UPDATE pet_fights SET wins=wins+?, losses=losses+?, day=?, today=? WHERE user_id=?",
                (1 if win else 0, 0 if win else 1, day, today_n, uid))
     db.commit()
+    if win:
+        week_win(uid)
+
+
+def week_id(ts=None):
+    import datetime
+    y, w, _ = (datetime.datetime.fromtimestamp(ts) if ts else datetime.datetime.now()).isocalendar()
+    return f"{y}-{w:02d}"
+
+
+def _ensure_week():
+    db.execute("CREATE TABLE IF NOT EXISTS pet_week(week TEXT, user_id INTEGER, wins INTEGER DEFAULT 0, PRIMARY KEY(week, user_id))")
+
+
+def week_win(uid):
+    _ensure_week()
+    db.execute("INSERT OR IGNORE INTO pet_week(week,user_id,wins) VALUES(?,?,0)", (week_id(), uid))
+    db.execute("UPDATE pet_week SET wins=wins+1 WHERE week=? AND user_id=?", (week_id(), uid))
+    db.commit()
+
+
+def top_week(week=None, n=10):
+    _ensure_week()
+    return db.execute("SELECT user_id, wins FROM pet_week WHERE week=? AND wins>0 ORDER BY wins DESC, user_id LIMIT ?",
+                      (week or week_id(), n)).fetchall()
+
+
+def top_all(n=10):
+    ensure()
+    return db.execute("SELECT user_id, wins, losses FROM pet_fights WHERE wins>0 ORDER BY wins DESC, losses LIMIT ?", (n,)).fetchall()
 
 
 def fights_today(uid, day):

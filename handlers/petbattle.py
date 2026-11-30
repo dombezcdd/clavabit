@@ -27,7 +27,60 @@ def _kb(a, b, bet):
     return InlineKeyboardMarkup([[B("⚔ Принять бой", callback_data=f"pb:{a}:{b}:{bet}:acc"), B("✖ Отказаться", callback_data=f"pb:{a}:{b}:{bet}:no")]])
 
 
+WEEK_PRIZE = (300, 150, 75)      # славБаксы за 1–3 место прошлой недели
+
+
+async def _settle_week(bot, chat_id):
+    """Раз в неделю награждает лучших по победам в боях питомцев и пишет об этом в чат."""
+    from database.state import state_get, state_set
+    cur = pb.week_id()
+    last = state_get("pet_week_settled")
+    if last == cur:
+        return
+    state_set("pet_week_settled", cur)
+    if not last:
+        return
+    rows = pb.top_week(last, 3)
+    if not rows:
+        return
+    lines = ["🏆 <b>Итоги недели боёв питомцев</b>"]
+    for i, r in enumerate(rows):
+        chips_add(r["user_id"], WEEK_PRIZE[i])
+        lines.append(f"{'🥇🥈🥉'[i]} {link(r['user_id'], _nm(r['user_id']))}: {r['wins']} побед, приз {WEEK_PRIZE[i]} 💵")
+    try:
+        await bot.send_message(chat_id, "\n".join(lines), parse_mode=HTML)
+    except Exception:
+        log.exception("pet week")
+
+
+def _nm(uid):
+    from core.utils import urow
+    r = urow(uid)
+    try:
+        return esc(r["name"] or str(uid))
+    except Exception:
+        return str(uid)
+
+
+def _top_text():
+    lines = ["🐾 <b>Топ питомцев</b>"]
+    wk = pb.top_week()
+    lines.append("\n<b>Эта неделя</b> (призы в понедельник: " + " / ".join(str(x) for x in WEEK_PRIZE) + " 💵)")
+    lines += [f"{i + 1}. {link(r['user_id'], _nm(r['user_id']))}: {r['wins']}" for i, r in enumerate(wk)] or ["пока никто не побеждал"]
+    lines.append("\n<b>За всё время</b>")
+    lines += [f"{i + 1}. {link(r['user_id'], _nm(r['user_id']))}: {r['wins']} побед / {r['losses']} пораж."
+              for i, r in enumerate(pb.top_all())] or ["пока пусто"]
+    return "\n".join(lines)
+
+
 async def handle_petbattle_text(update, context, low, text):
+    if update.effective_chat.id in ALLOWED:
+        await _settle_week(context.bot, update.effective_chat.id)
+    if low.strip() in ("топ питомцев", "рейтинг питомцев", "турнир питомцев"):
+        if update.effective_chat.id not in ALLOWED:
+            return False
+        await reply(update, _top_text())
+        return True
     m = RE.match(low.strip())
     if not m or update.effective_chat.id not in ALLOWED:
         if low.strip() in ("рекорд питомцев", "мои бои", "бои питомцев"):
