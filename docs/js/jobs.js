@@ -42,8 +42,8 @@ function rounds(list, perRoundSec, done, opts) {
     if (lock) return; lock = true; cancelAnimationFrame(raf);
     const left = clamp(perRoundSec - ((performance.now() - t0) / 1000) * FAST, 0, perRoundSec);
     let pts = 0;
-    if (op && op.ok) { pts = 60 + 40 * (left / perRoundSec); btn.classList.add("ok"); haptic("success"); }
-    else { if (btn) btn.classList.add("bad"); haptic("error"); list[i].options.forEach(x => { if (x.ok && x.node) x.node.classList.add("ok"); }); }
+    if (op && op.ok) { pts = 60 + 40 * (left / perRoundSec); btn.classList.add("ok"); haptic("success"); fx("ok"); }
+    else { if (btn) btn.classList.add("bad"); haptic("error"); fx("bad"); list[i].options.forEach(x => { if (x.ok && x.node) x.node.classList.add("ok"); }); }
     total += pts; pill.textContent = Math.round(total / list.length);
     const rr = list[i], good = !!(op && op.ok);
     const bl = document.getElementById("blank");
@@ -157,7 +157,7 @@ function arcade(totalSec, setup, drawHint) {
 }
 function pointers(cv, onDown, onMove, onUp) {
   const pos = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-  const d = e => { e.preventDefault(); onDown && onDown(...pos(e), e); };
+  const d = e => { e.preventDefault(); fx("tap"); onDown && onDown(...pos(e), e); };
   const m = e => { onMove && onMove(...pos(e), e); };
   const u = e => { onUp && onUp(...pos(e), e); };
   cv.addEventListener("pointerdown", d); cv.addEventListener("pointermove", m);
@@ -284,7 +284,7 @@ let lastScore = 0, curCode = "";
 function finishGame(s) {
   if (finished) return; finished = true;
   s = clamp(Math.round(s), 0, 100); lastScore = s; setTime(0); pill.textContent = s;
-  stage.innerHTML = ""; hint.textContent = "";
+  stage.innerHTML = ""; hint.textContent = ""; fx(s >= 50 ? "ok" : "bad");
   const stars = s >= 80 ? "⭐⭐⭐" : s >= 50 ? "⭐⭐" : s >= 20 ? "⭐" : "💤";
   const msg = s >= 80 ? "Отличная смена! Начальство довольно." : s >= 50 ? "Хорошая работа, так держать." : s >= 20 ? "Неплохо, но можно лучше." : "Смена вышла тяжёлой. Попробуй ещё!";
   const box = el("div", "center");

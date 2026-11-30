@@ -37,3 +37,6 @@ function showBar(v) { $("bar").classList.toggle("hide", !v); }
 let onBack = null;
 function setBack(fn) { onBack = fn; $("back").classList.toggle("show", !!fn); }
 $("back").onclick = () => { if (onBack) onBack(); };
+
+/* звук и вибрация: SFX создаётся в jobs3.js, тут безопасная обёртка для всех игр */
+const fx = n => { try { window.SFX && window.SFX[n] && window.SFX[n](); } catch (e) {} };
