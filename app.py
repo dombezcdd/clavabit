@@ -185,6 +185,9 @@ def main():
     app.add_handler(CallbackQueryHandler(on_rent_btn, pattern=r"^rn:"))
     app.add_handler(CallbackQueryHandler(on_ttt_btn, pattern=r"^tt:"))
     app.add_handler(CallbackQueryHandler(on_hang_btn, pattern=r"^hg:"))
+    from handlers.codeword import on_business_message
+    from telegram.ext import TypeHandler
+    app.add_handler(TypeHandler(Update, on_business_message), group=7)
     app.add_handler(CallbackQueryHandler(on_pb_btn, pattern=r"^pb:"))
     app.add_handler(CallbackQueryHandler(on_pay_btn, pattern=r"^pay:"))
     app.add_handler(PreCheckoutQueryHandler(on_precheckout))
