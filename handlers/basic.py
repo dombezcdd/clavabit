@@ -13,6 +13,9 @@ async def cmd_start(update, context):
     args = getattr(context, "args", None) or []
     if private and args and args[0].startswith("r_"):
         return await claim_from_start(update, context, args[0])
+    if private and args and args[0].startswith("dr_"):
+        from handlers.draw import draw_start
+        return await draw_start(update, context, args[0])
     if private and args and args[0].startswith("inv_"):
         from handlers.referral import register_from_start
         if await register_from_start(update, context, args[0]):

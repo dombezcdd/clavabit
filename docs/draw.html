@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Рисовалка</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:#120d26;--card:#1d1640;--ink:#f1ecff;--mut:#9c93c9;--acc:#8b5cff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden;touch-action:none}
+#app{display:flex;flex-direction:column;height:100%;padding:10px 12px 14px;gap:8px;max-width:520px;margin:auto}
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.word{font-weight:800;font-size:20px;letter-spacing:.5px}
+.word small{display:block;font-weight:500;font-size:12px;color:var(--mut);letter-spacing:0}
+.time{background:var(--card);border-radius:12px;padding:8px 12px;font-variant-numeric:tabular-nums;font-weight:700}
+.time.low{color:#ff6b81}
+#wrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+canvas{background:#fff;border-radius:16px;box-shadow:0 0 0 2px #3a2f78,0 0 30px #7b4dff55;touch-action:none;max-width:100%;max-height:100%;aspect-ratio:1/1}
+.tools{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap}
+.sw{width:34px;height:34px;border-radius:50%;border:3px solid transparent;box-shadow:0 0 0 1px #ffffff33}
+.sw.on{border-color:#fff}
+.sz{width:38px;height:38px;border-radius:12px;background:var(--card);display:flex;align-items:center;justify-content:center;border:2px solid transparent}
+.sz i{display:block;border-radius:50%;background:#fff}
+.sz.on{border-color:var(--acc)}
+.row{display:flex;gap:8px}
+button{font:inherit;color:var(--ink);background:var(--card);border:0;border-radius:14px;padding:12px 14px;font-weight:700;flex:1}
+button.send{background:linear-gradient(135deg,#8b5cff,#d65cff)}
+button:active{transform:scale(.97)}
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="top">
+    <div class="word"><small>Нарисуй, остальные угадывают</small><span id="word">…</span></div>
+    <div class="time" id="time">3:00</div>
+  </div>
+  <div id="wrap"><canvas id="cv" width="320" height="320"></canvas></div>
+  <div class="tools" id="tools"></div>
+  <div class="row">
+    <button id="undo">↩ Отменить</button>
+    <button id="clear">🗑 Очистить</button>
+    <button class="send" id="send">✅ Отправить</button>
+  </div>
+</div>
+<script>
+"use strict";
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) { try { tg.ready(); tg.expand(); tg.disableVerticalSwipes && tg.disableVerticalSwipes(); } catch (e) {} }
+const q = new URLSearchParams(location.search);
+const GID = (q.get("g") || "demo").replace(/[^a-z0-9]/gi, "");
+const WORD = q.get("w") || "кот";
+const LIMIT = Math.max(30, Math.min(600, Number(q.get("t")) || 180));
+document.getElementById("word").textContent = WORD;
+const COLORS = ["#111111", "#e53935", "#fb8c00", "#fdd835", "#43a047", "#1e88e5", "#8e24aa", "#6d4c41", "#ffffff"];
+const SIZES = [3, 6, 12];
+let color = 0, size = 1, strokes = [], cur = null, sent = false;
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+ctx.lineCap = "round"; ctx.lineJoin = "round";
+function redraw() {
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, 320, 320);
+  for (const s of strokes) {
+    ctx.strokeStyle = COLORS[s.c]; ctx.fillStyle = COLORS[s.c]; ctx.lineWidth = SIZES[s.w];
+    if (s.p.length === 1) { ctx.beginPath(); ctx.arc(s.p[0][0], s.p[0][1], SIZES[s.w] / 2, 0, 7); ctx.fill(); continue; }
+    ctx.beginPath(); ctx.moveTo(s.p[0][0], s.p[0][1]);
+    for (let i = 1; i < s.p.length; i++) ctx.lineTo(s.p[i][0], s.p[i][1]);
+    ctx.stroke();
+  }
+}
+function pos(e) { const r = cv.getBoundingClientRect(); return [Math.round((e.clientX - r.left) / r.width * 320), Math.round((e.clientY - r.top) / r.height * 320)]; }
+cv.addEventListener("pointerdown", e => { e.preventDefault(); cv.setPointerCapture(e.pointerId); cur = { c: color, w: size, p: [pos(e)] }; strokes.push(cur); redraw(); try { tg.HapticFeedback.selectionChanged(); } catch (x) {} });
+cv.addEventListener("pointermove", e => { if (!cur) return; const p = pos(e), l = cur.p[cur.p.length - 1]; if (Math.abs(p[0] - l[0]) + Math.abs(p[1] - l[1]) < 2) return; cur.p.push(p); redraw(); });
+const end = () => { cur = null; };
+cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
+const tools = document.getElementById("tools");
+function drawTools() {
+  tools.innerHTML = "";
+  COLORS.forEach((c, i) => { const b = document.createElement("div"); b.className = "sw" + (i === color ? " on" : ""); b.style.background = c; b.onclick = () => { color = i; drawTools(); }; tools.appendChild(b); });
+  SIZES.forEach((s, i) => { const b = document.createElement("div"); b.className = "sz" + (i === size ? " on" : ""); b.innerHTML = "<i style='width:" + (s + 4) + "px;height:" + (s + 4) + "px'></i>"; b.onclick = () => { size = i; drawTools(); }; tools.appendChild(b); });
+}
+drawTools(); redraw();
+document.getElementById("undo").onclick = () => { strokes.pop(); redraw(); };
+document.getElementById("clear").onclick = () => { strokes = []; redraw(); };
+function encode(step) {   // прореживаем точки, чтобы влезть в лимит sendData (4096 байт)
+  return JSON.stringify({ g: GID, s: strokes.map(s => {
+    const pts = []; let l = null;
+    s.p.forEach((p, i) => { if (!l || i === s.p.length - 1 || Math.abs(p[0] - l[0]) + Math.abs(p[1] - l[1]) >= step) { pts.push(p[0] + "," + p[1]); l = p; } });
+    return [s.c, s.w, pts.join(" ")];
+  }) });
+}
+function send() {
+  if (sent) return;
+  if (!strokes.length) { alert("Сначала нарисуй что-нибудь"); return; }
+  let step = 2, data = encode(step);
+  while (data.length > 3800 && step < 40) { step += 2; data = encode(step); }
+  if (data.length > 3800) { strokes = strokes.slice(0, Math.max(1, Math.floor(strokes.length / 2))); redraw(); data = encode(step); }
+  sent = true;
+  if (tg && tg.sendData) tg.sendData(data); else alert("Открыто вне Telegram: " + data.length + " байт");
+}
+document.getElementById("send").onclick = send;
+const t0 = Date.now(), tm = document.getElementById("time");
+setInterval(() => {
+  const left = Math.max(0, LIMIT - Math.floor((Date.now() - t0) / 1000));
+  tm.textContent = Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0"); tm.classList.toggle("low", left <= 20);
+  if (left === 0 && !sent) send();
+}, 500);
+</script>
+</body>
+</html>

@@ -33,6 +33,7 @@ from handlers.rent import handle_rent_text
 from handlers.catcards import handle_cat_text
 from handlers.minigames2 import handle_games2_text
 from handlers.referral import handle_ref_text
+from handlers.draw import handle_draw_text
 from handlers.petbattle import handle_petbattle_text
 from handlers.payments import handle_pay_text
 from handlers.admin import handle_admin_text
@@ -259,6 +260,8 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if await handle_games2_text(update, context, cmd_low, text):
         return
     if await handle_ref_text(update, context, cmd_low, text):
+        return
+    if await handle_draw_text(update, context, cmd_low, text):
         return
     if await handle_farm_text(update, context, cmd_low, text):
         return
