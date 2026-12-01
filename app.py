@@ -197,6 +197,8 @@ def main():
     from handlers.codeword import on_business_message
     from telegram.ext import TypeHandler
     app.add_handler(TypeHandler(Update, on_business_message), group=7)
+    from handlers.codeword import on_cw_btn
+    app.add_handler(CallbackQueryHandler(on_cw_btn, pattern=r"^cw:"))
     app.add_handler(CallbackQueryHandler(on_pb_btn, pattern=r"^pb:"))
     app.add_handler(CallbackQueryHandler(on_pay_btn, pattern=r"^pay:"))
     app.add_handler(PreCheckoutQueryHandler(on_precheckout))

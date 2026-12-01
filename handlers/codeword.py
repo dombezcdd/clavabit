@@ -6,7 +6,8 @@
   «кодовый каждый 2»         — дарить каждому N-му написавшему (1 = всем)
   «кодовый подписка @канал»  — дарить только подписанным («кодовый подписка нет» — всем)
   «кодовый вкл» / «кодовый выкл» / «кодовый статус» / «кодовый сброс»
-Подарок получает один человек один раз. Подарки оплачиваются звёздами с баланса бота."""
+Подарок получает один человек один раз. Звёзды за подарок списываются с твоего баланса (Telegram Business → бот должен иметь право «Звёзды»); «кодовый оплата бот» — с баланса бота.
+Настройка проще всего через панель: «кодовые настройки»."""
 
 import json
 import logging
@@ -18,7 +19,7 @@ from database.state import state_get, state_set
 
 log = logging.getLogger("codeword")
 KEY = "codeword_cfg"
-DEFAULT = {"on": False, "word": "", "gift": "", "every": 1, "channel": "", "seen": 0, "text": ""}
+DEFAULT = {"on": False, "word": "", "gift": "", "every": 1, "channel": "", "seen": 0, "text": "", "own": True}
 
 
 def cfg():
@@ -37,11 +38,25 @@ def _init():
                "PRIMARY KEY(user_id, word))")
 
 
+def _kb(c, gifts=None):
+    from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup as M
+    rows = [[B("⏸ Выключить" if c["on"] else "▶️ Включить", callback_data="cw:on")],
+            [B("🎁 Выбрать подарок", callback_data="cw:gl")],
+            [B(("✅ " if c["every"] == n else "") + f"каждый {n}", callback_data=f"cw:ev:{n}") for n in (1, 2, 3, 5, 10)],
+            [B("💰 Платить: " + ("с моего баланса ✅" if c["own"] else "с баланса бота"), callback_data="cw:own")]]
+    if c["channel"]:
+        rows.append([B("🚫 Не проверять подписку", callback_data="cw:nosub")])
+    if gifts:
+        rows = [[B(f"{(g.sticker.emoji or '🎁')} {g.star_count}⭐", callback_data=f"cw:g:{g.id}")] for g in gifts]
+        rows = [[r[0] for r in rows[i:i + 3]] for i in range(0, len(rows), 3)] + [[B("« Назад", callback_data="cw:back")]]
+    return M(rows)
+
+
 def _status(c):
     return (f"🎁 <b>Кодовое слово</b>: {'включено ✅' if c['on'] else 'выключено ⏸'}\n"
             f"Слово: <b>{c['word'] or 'не задано'}</b>\nПодарок: <code>{c['gift'] or 'не выбран'}</code>\n"
             f"Дарить: каждому {c['every']}-му новому написавшему\n"
-            f"Подписка: {c['channel'] or 'не проверяется'}\nУже получили: "
+            f"Подписка: {c['channel'] or 'не проверяется'}\nОплата: {'с твоего баланса' if c['own'] else 'с баланса бота'}\nУже получили: "
             f"{db.execute('SELECT COUNT(*) c FROM codeword_sent WHERE word=?', (c['word'],)).fetchone()['c'] if c['word'] else 0}")
 
 
@@ -60,13 +75,14 @@ async def handle_codeword_admin(update, context, low, text):
         gifts = sorted(gifts, key=lambda g: g.star_count)[:25]
         await reply(update, "🎁 <b>Подарки Telegram</b> (id → цена в ⭐)\n" + "\n".join(
             f"{(g.sticker.emoji or '🎁')} <code>{g.id}</code> → {g.star_count}⭐" for g in gifts)
-            + "\n\nВыбрать: «кодовый подарок id»")
+            + "\n\nПроще: «кодовые настройки» → кнопка «Выбрать подарок»")
         return True
     m = re.match(r"^кодовое слово\s+(.+)$", low)
     if m:
         c["word"] = m.group(1).strip()
         save(c)
-        await reply(update, f"✅ Кодовое слово: <b>{c['word']}</b>")
+        await reply(update, f"✅ Кодовое слово: <b>{c['word']}</b>\nОстальное настрой кнопками 👇\n\n" + _status(c),
+                    reply_markup=_kb(c))
         return True
     m = re.match(r"^кодовый подарок\s+(\d+)$", low)
     if m:
@@ -102,12 +118,65 @@ async def handle_codeword_admin(update, context, low, text):
         save(c)
         await reply(update, "✅ Список получивших и счётчик очищены")
         return True
-    if low in ("кодовый статус", "кодовое слово"):
-        await reply(update, _status(c))
+    if low in ("кодовый оплата бот", "кодовый оплата я"):
+        c["own"] = low.endswith("я")
+        save(c)
+        await reply(update, "✅ Звёзды списываются " + ("с твоего баланса" if c["own"] else "с баланса бота"))
+        return True
+    if low in ("кодовый статус", "кодовое слово", "кодовые настройки", "кодовый"):
+        await reply(update, _status(c), reply_markup=_kb(c))
         return True
     await reply(update, "Команды: «кодовое слово ...», «подарки телеграм», «кодовый подарок id», «кодовый каждый N», "
                         "«кодовый подписка @канал/нет», «кодовый вкл/выкл», «кодовый статус», «кодовый сброс»")
     return True
+
+
+async def _pay_from_owner(bot, conn_id, gift_id):
+    """Переводит с баланса владельца (Business) на баланс бота цену подарка."""
+    gifts = (await bot.get_available_gifts()).gifts
+    price = next((g.star_count for g in gifts if g.id == gift_id), 0)
+    if not price:
+        return
+    fn = getattr(bot, "transfer_business_account_stars", None)
+    if fn:
+        await fn(business_connection_id=conn_id, star_count=price)
+    else:
+        await bot.do_api_request("transferBusinessAccountStars", api_kwargs={"business_connection_id": conn_id, "star_count": price})
+
+
+async def on_cw_btn(update, context):
+    q = update.callback_query
+    from config import OWNER_ID
+    if q.from_user.id != OWNER_ID:
+        await q.answer("Только для владельца", show_alert=True)
+        return
+    c = cfg()
+    a = q.data.split(":", 2)[1:]
+    gifts = None
+    if a[0] == "on":
+        c["on"] = not c["on"]
+    elif a[0] == "own":
+        c["own"] = not c["own"]
+    elif a[0] == "nosub":
+        c["channel"] = ""
+    elif a[0] == "ev":
+        c["every"] = int(a[1])
+    elif a[0] == "g":
+        c["gift"] = a[1]
+    elif a[0] == "gl":
+        try:
+            gifts = sorted((await context.bot.get_available_gifts()).gifts, key=lambda g: g.star_count)[:15]
+        except Exception as ex:
+            await q.answer(f"Не вышло: {ex}"[:150], show_alert=True)
+            return
+    save(c)
+    _init()
+    try:
+        await q.edit_message_text(("Выбери подарок 👇" if gifts else _status(c)), parse_mode="HTML",
+                                  reply_markup=_kb(c, gifts))
+    except Exception:
+        pass
+    await q.answer("Готово" if not gifts else None)
 
 
 async def on_business_message(update, context):
@@ -140,6 +209,8 @@ async def on_business_message(update, context):
     if c["seen"] % max(1, c["every"]) != 0:
         return
     try:
+        if c["own"]:
+            await _pay_from_owner(context.bot, bm.business_connection_id, c["gift"])
         await context.bot.send_gift(user_id=uid, gift_id=c["gift"], text=c.get("text") or None)
         db.execute("INSERT OR IGNORE INTO codeword_sent(user_id, word) VALUES(?,?)", (uid, c["word"]))
         db.commit()
