@@ -209,3 +209,77 @@ async def cmd_question(update, context):
 @need("запустить викторину")
 async def cmd_quiz(update, context):
     await post_quiz(context.bot)
+
+
+# ============================ ВАРНЫ ============================
+WARN_LIMIT = 3            # столько варнов подряд = автомут
+WARN_MUTE_MIN = 1440      # на сутки
+WARN_USAGE = "Формат: «варн @юзернейм причина» или ответом на сообщение: «варн причина»."
+
+
+def _warn_init():
+    db.execute("CREATE TABLE IF NOT EXISTS warns(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, reason TEXT, "
+               "by_name TEXT, ts REAL)")
+
+
+@need("варн")
+async def cmd_warn(update, context):
+    _warn_init()
+    uid, name, rest, err = resolve_target(update, list(context.args or []))
+    if err:
+        return await reply(update, err)
+    if not uid:
+        return await reply(update, why_no_target(update, WARN_USAGE))
+    actor = update.effective_user
+    if not can_act_on(actor, uid):
+        return await reply(update, "Нельзя: у этого участника ранг не ниже твоего.")
+    reason = " ".join(rest).strip()[:200]
+    db.execute("INSERT INTO warns(user_id, reason, by_name, ts) VALUES(?,?,?,?)", (uid, reason, disp(actor), time.time()))
+    n = db.execute("SELECT COUNT(*) c FROM warns WHERE user_id=?", (uid,)).fetchone()["c"]
+    db.commit()
+    text = f"⚠️ {link(uid, name)} получает варн ({n}/{WARN_LIMIT})." + (f"\nПричина: {esc(reason)}" if reason else "")
+    if n >= WARN_LIMIT:
+        until = time.time() + WARN_MUTE_MIN * 60
+        try:
+            await context.bot.restrict_chat_member(update.effective_chat.id, uid, ChatPermissions.no_permissions(),
+                                                   until_date=int(until))
+            db.execute("INSERT OR REPLACE INTO mutes(user_id,name,until,reason,by_name,created) VALUES(?,?,?,?,?,?)",
+                       (uid, name, until, f"{WARN_LIMIT} варна", disp(actor), time.time()))
+            db.execute("DELETE FROM warns WHERE user_id=?", (uid,))
+            db.commit()
+            text += f"\n🔇 {WARN_LIMIT} варна: мут на {fmt_minutes(WARN_MUTE_MIN)}, варны обнулены."
+        except Exception as e:
+            text += f"\nНе получилось выдать мут: {esc(e)}"
+    await reply(update, text)
+
+
+@need("снять варн")
+async def cmd_unwarn(update, context):
+    _warn_init()
+    uid, name, rest, err = resolve_target(update, list(context.args or []))
+    if err:
+        return await reply(update, err)
+    if not uid:
+        return await reply(update, why_no_target(update, "Ответь на сообщение участника или укажи @юзернейм: снять варн"))
+    row = db.execute("SELECT id FROM warns WHERE user_id=? ORDER BY id DESC LIMIT 1", (uid,)).fetchone()
+    if not row:
+        return await reply(update, "У этого участника нет варнов.")
+    db.execute("DELETE FROM warns WHERE id=?", (row["id"],))
+    db.commit()
+    n = db.execute("SELECT COUNT(*) c FROM warns WHERE user_id=?", (uid,)).fetchone()["c"]
+    await reply(update, f"✅ Варн снят с {link(uid, name)}. Осталось: {n}/{WARN_LIMIT}.")
+
+
+@need("варны")
+async def cmd_warns(update, context):
+    _warn_init()
+    uid, name, rest, err = resolve_target(update, list(context.args or []))
+    if not uid:
+        uid, name = update.effective_user.id, disp(update.effective_user)
+    rows = db.execute("SELECT reason, by_name, ts FROM warns WHERE user_id=? ORDER BY id", (uid,)).fetchall()
+    if not rows:
+        return await reply(update, f"У {link(uid, name)} нет варнов.")
+    lines = [f"⚠️ <b>Варны {link(uid, name)}</b>: {len(rows)}/{WARN_LIMIT}"]
+    for r in rows:
+        lines.append(f"• {esc(r['reason'] or 'без причины')} (от {esc(r['by_name'])})")
+    await reply(update, "\n".join(lines))

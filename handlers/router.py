@@ -51,7 +51,7 @@ from handlers.life import handle_life
 from handlers.media_admin import cmd_pic_add, cmd_pic_clear, cmd_pic_list
 from handlers.menu import cmd_doc_update, private_menu
 from handlers.minigames import cmd_coin, cmd_dice, cmd_slots
-from handlers.moderation import cmd_admin, cmd_award, cmd_ban, cmd_mute, cmd_mutelist, cmd_question, cmd_quiz, cmd_stat, cmd_tag, cmd_topwords, cmd_unban, cmd_unmute, cmd_untag
+from handlers.moderation import cmd_admin, cmd_award, cmd_ban, cmd_mute, cmd_mutelist, cmd_question, cmd_quiz, cmd_stat, cmd_tag, cmd_topwords, cmd_unban, cmd_unmute, cmd_untag, cmd_warn, cmd_warns, cmd_unwarn
 from handlers.nft import NFT_RE, handle_nft
 from handlers.profiles import cmd_month, cmd_quests, cmd_quiztop, cmd_top, cmd_week
 from handlers.ranks_admin import cmd_access, cmd_admins, cmd_demote, cmd_promote
@@ -86,6 +86,7 @@ ADMIN_ALIASES = {
     "админка": (cmd_admin, "админка", 0), "админ панель": (cmd_admin, "админка", 0),
     "админы": (cmd_admins, "админы", 1),
     "мут": (cmd_mute, "мут", 15), "размут": (cmd_unmute, "размут", 1),
+    "варн": (cmd_warn, "варн", 15), "снять варн": (cmd_unwarn, "снять варн", 1), "варны": (cmd_warns, "варны", 1),
     "список мута": (cmd_mutelist, "список мута", 0), "муты": (cmd_mutelist, "список мута", 0),
     "бан": (cmd_ban, "бан", 8), "разбан": (cmd_unban, "разбан", 1),
     "тег": (cmd_tag, "тег", 5), "снять тег": (cmd_untag, "снять тег", 0),
