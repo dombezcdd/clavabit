@@ -126,6 +126,14 @@ async def handle_codeword_admin(update, context, low, text):
                                        description=f"{n}⭐ на баланс бота: из них оплачиваются подарки по кодовому слову",
                                        payload=f"cwtop:{n}", currency="XTR", provider_token="", prices=[LabeledPrice("Звёзды", n)])
         return True
+    if low == "кодовый тест":
+        from core.utils import is_owner
+        try:
+            await context.bot.send_gift(user_id=update.effective_user.id, gift_id=c["gift"] or "0")
+            await reply(update, "✅ Подарок отправлен тебе — оплата и выбор подарка работают. Значит, дело в получении сообщений (проверь подключение бота и «кодовый статус»).")
+        except Exception as ex:
+            await reply(update, f"❌ Подарок не отправился: {ex}")
+        return True
     if low == "кодовый баланс":
         fn = getattr(context.bot, "get_my_star_balance", None)
         try:
@@ -143,7 +151,7 @@ async def handle_codeword_admin(update, context, low, text):
         await reply(update, _status(c), reply_markup=_kb(c))
         return True
     await reply(update, "Команды: «кодовое слово ...», «подарки телеграм», «кодовый подарок id», «кодовый каждый N», "
-                        "«кодовый подписка @канал/нет», «кодовый пополнить N», «кодовый баланс», «кодовый вкл/выкл», «кодовый статус», «кодовый сброс»")
+                        "«кодовый подписка @канал/нет», «кодовый пополнить N», «кодовый баланс», «кодовый тест», «кодовый вкл/выкл», «кодовый статус», «кодовый сброс»")
     return True
 
 
@@ -200,6 +208,7 @@ async def on_business_message(update, context):
     bm = getattr(update, "business_message", None)
     if not bm or not bm.text or not bm.from_user or bm.from_user.is_bot:
         return
+    log.info("business_message from %s: %r", bm.from_user.id, bm.text[:40])
     c = cfg()
     if not c["on"] or not c["word"] or not c["gift"]:
         return
