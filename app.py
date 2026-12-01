@@ -69,6 +69,8 @@ async def post_init(app):
         await premoji_setup(app.bot)
     except Exception as e:
         print("Премиум-эмодзи выключены:", repr(e)[:150])
+    from handlers.joinreq import apply_bot_description
+    await apply_bot_description(app.bot)
     print(f"Бот @{me.username} запущен, версия {BOT_VERSION}", flush=True)
     print(f"Основной чат: {CHAT_ID}" + (f", тестовый: {TEST_CHAT_ID}" if TEST_CHAT_ID else ""))
     oid = state_get("owner_id")

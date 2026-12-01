@@ -16,6 +16,33 @@ DEFAULT_TEXT = ("👋 Привет! Заявку в <b>{chat}</b> одобрил
                 "💬 Наш чат: @clavekchat · 📢 Канал: @clubClaveka")
 
 
+CHANNEL = "@clubClaveka"
+CHANNEL_DESC = ("⭐ ONLY миллионеры ⭐\n"
+                "🤖 Заявки принимаются автоматически: нажми «Подать заявку», и тебя сразу пустят.\n"
+                "🐈‍⬛ Ссылка для друга: https://t.me/+dXGzjAR24l9jYTJh\n"
+                "💬 Чат: @clavekchat\n"
+                "🤝 Сотрудничество: @dulede @swagslave")
+BOT_DESC = ("🎮 Игровой бот чата @clavekchat: славКоины, работа, бизнес, биржа, дуэли, мини-игры, питомцы, "
+            "отношения и семья. Общайся в чате, играй и получай награды 🎁\n\n"
+            "🤝 Приглашай друзей по партнёрской ссылке: каждые 5 друзей, подписавшихся на канал и чат, "
+            "принесут тебе подарок от бота.\n\n"
+            "Бот работает в чате @clavekchat. Поддержка и подарки: @bloya")
+BOT_SHORT = "Игровой бот @clavekchat: работа, биржа, дуэли, подарки 🎁 Поддержка: @bloya"
+
+
+async def apply_bot_description(bot):
+    """Ставит описание бота (оно видно в пустом чате с ботом). Вызывается при запуске."""
+    try:
+        cur = await bot.get_my_description()
+        if cur.description != BOT_DESC:
+            await bot.set_my_description(BOT_DESC)
+        cs = await bot.get_my_short_description()
+        if cs.short_description != BOT_SHORT:
+            await bot.set_my_short_description(BOT_SHORT)
+    except Exception as ex:
+        log.warning("bot description: %r", ex)
+
+
 def enabled():
     return state_get("joinreq_on") != "0"       # по умолчанию включено
 
@@ -39,6 +66,19 @@ async def on_join_request(update, context):
 
 
 async def handle_joinreq_admin(update, context, low, text):
+    if low.startswith("описание канала"):
+        t = text.strip()[len("описание канала"):].strip() or CHANNEL_DESC
+        try:
+            await context.bot.set_chat_description(CHANNEL, t[:255])
+            await reply(update, f"✅ Описание канала обновлено ({len(t[:255])}/255):\n\n{t[:255]}")
+        except Exception as ex:
+            await reply(update, f"Не вышло: {ex}\nБот должен быть админом канала с правом «Изменение профиля канала». "
+                                f"Или вставь текст вручную:\n\n{CHANNEL_DESC}")
+        return True
+    if low == "описание бота":
+        await apply_bot_description(context.bot)
+        await reply(update, f"✅ Описание бота обновлено:\n\n{BOT_DESC}")
+        return True
     if not low.startswith("заявки"):
         return False
     if low in ("заявки вкл", "заявки выкл"):

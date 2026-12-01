@@ -195,8 +195,13 @@ async def _market(update, args, up):
         return await reply(update, f"Не нашёл акцию «{esc(target)}». Тикеры: «биржа»")
     res = admin_move(target, pct, up)
     lines = [("🚀 <b>Рынок взлетает!</b>" if up else "💥 <b>Обвал на бирже!</b>")]
+    from services.stock_news import last_why
+    top = {r[0]["sym"] for r in sorted(res, key=lambda r: abs(r[2] / r[1] - 1), reverse=True)[:3]}
     for s, old, new in res:
         lines.append(f"{'📈' if up else '📉'} <b>{s['sym']}</b> {old:.2f} → {new:.2f} ({(new / old - 1) * 100:+.1f}%)")
+        w = last_why(s["sym"])
+        if w and s["sym"] in top:
+            lines.append(f"   💬 {esc(w[0])}")
     txt = "\n".join(lines)
     bot = update.get_bot()
     dest = update.effective_chat.id

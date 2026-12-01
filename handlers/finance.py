@@ -209,6 +209,12 @@ async def _send_photo(target, data, caption, reply_markup=None, key=None, **kw):
     return await target.reply_text(caption, parse_mode=HTML, reply_markup=reply_markup)
 
 
+def _why_txt(sym):
+    from services.stock_news import last_why
+    w = last_why(sym)
+    return esc(w[0]) if w else ""
+
+
 def _caption():
     init_stocks()
     lines = ["📈 <b>Биржа</b>"]
@@ -220,6 +226,10 @@ def _caption():
     if ch:
         up, dn = max(ch), min(ch)
         lines.append(f"\n🚀 Рост: <b>{up[1]}</b> {up[0]:+.1f}% · 📉 Падение: <b>{dn[1]}</b> {dn[0]:+.1f}%")
+        for sym, mark in ((up[1], "🚀"), (dn[1], "📉")):
+            w = _why_txt(sym)
+            if w:
+                lines.append(f"{mark} <b>{sym}</b>: {w}")
     lines.append(f"\n«купить акции SVD 5» · «продать акции SVD все» · «портфель»\n"
                  f"Цены меняются раз в 45 мин (следующее обновление через ~{_next_update()} мин). Лимит вложений {STOCK_DAY_LIMIT} {COIN}/сутки, "
                  f"до {STOCK_MAX_QTY} акций одной компании, комиссия {int(STOCK_FEE * 100)}% при продаже")
@@ -245,6 +255,9 @@ def _card(uid, s):
              f"Лимит вложений сегодня: {spent_today(uid)}/{STOCK_DAY_LIMIT} · комиссия продажи {int(STOCK_FEE * 100)}%"]
     if h:
         lines.append(f"Вложено {h['cost']}, сейчас {int(s['price'] * h['qty'])}")
+    w = _why_txt(s["sym"])
+    if w:
+        lines.append(f"💬 Новость: {w}")
     return "\n".join(lines)
 
 
@@ -429,6 +442,7 @@ async def stocks_tick(bot):
         up = new > old
         await _send_photo((bot, CHAT_ID), data,
                           f"{'🚀' if up else '📉'} <b>{s['sym']}</b> {esc(s['name'])}: "
-                          f"{'взлетает' if up else 'падает'} {abs(new - old) / old * 100:.1f}% → {new:.2f}")
+                          f"{'взлетает' if up else 'падает'} {abs(new - old) / old * 100:.1f}% → {new:.2f}"
+                          + (f"\n💬 Причина: {_why_txt(s['sym'])}" if _why_txt(s['sym']) else ""))
     except Exception:
         log.exception("stocks alert")

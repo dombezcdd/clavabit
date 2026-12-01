@@ -166,6 +166,9 @@ def tick_prices(force=False):
         db.execute("DELETE FROM stock_hist WHERE sym=? AND ts NOT IN "
                    "(SELECT ts FROM stock_hist WHERE sym=? ORDER BY ts DESC LIMIT ?)", (s["sym"], s["sym"], HIST_KEEP))
         out.append((s, s["price"], new))
+        if abs(new / s["price"] - 1) >= 0.02:
+            from services.stock_news import remember
+            remember(s["sym"], new > s["price"])
     db.commit()
     return out
 
@@ -192,6 +195,8 @@ def admin_move(target, pct, up):
         db.execute("UPDATE stocks SET prev=?, price=?, updated=? WHERE sym=?", (s["price"], new, time.time(), s["sym"]))
         db.execute("INSERT INTO stock_hist(sym,ts,price) VALUES(?,?,?)", (s["sym"], time.time(), new))
         out.append((s, float(s["price"]), new))
+        from services.stock_news import remember
+        remember(s["sym"], up)
     db.commit()
     return out
 
@@ -239,7 +244,10 @@ def trade_impact(s, qty, side):
     db.execute("INSERT INTO stock_hist(sym,ts,price) VALUES(?,?,?)", (s["sym"], time.time(), new))
     db.commit()
     if txt:
-        _EVT[0] = f"{txt}: <b>{s['sym']}</b> {old:.2f} → {new:.2f} ({(new / old - 1) * 100:+.1f}%)"
+        from services.stock_news import remember
+        why = remember(s["sym"], new > old)
+        _EVT[0] = (f"{txt}: <b>{s['sym']}</b> {old:.2f} → {new:.2f} ({(new / old - 1) * 100:+.1f}%)\n"
+                   f"💬 Причина: {why}")
 
 
 def buy_stock(uid, s, qty):
