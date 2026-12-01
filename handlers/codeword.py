@@ -146,8 +146,8 @@ async def _pay_from_owner(bot, conn_id, gift_id):
 
 async def on_cw_btn(update, context):
     q = update.callback_query
-    from config import OWNER_ID
-    if q.from_user.id != OWNER_ID:
+    from core.utils import is_owner
+    if not is_owner(q.from_user):
         await q.answer("Только для владельца", show_alert=True)
         return
     c = cfg()
@@ -190,8 +190,8 @@ async def on_business_message(update, context):
     if c["word"] not in bm.text.lower():
         return
     uid = bm.from_user.id
-    from config import OWNER_ID
-    if uid == OWNER_ID:
+    from core.utils import is_owner
+    if is_owner(bm.from_user):
         return
     _init()
     if db.execute("SELECT 1 FROM codeword_sent WHERE user_id=? AND word=?", (uid, c["word"])).fetchone():
