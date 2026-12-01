@@ -229,8 +229,7 @@ async def show_partner(update, bot):
     await reply(update, f"🤝 <b>Партнёрка</b>\nТвоя ссылка:\n<code>{url}</code>\n\n"
                         f"Друг переходит по ссылке, подписывается на канал и чат и нажимает «✅ Я подписался».\n"
                         f"🎁 Каждые {need_n()} таких друзей: подарок от бота.\n"
-                        f"💰 Когда друг напишет {NEED_MSGS} сообщений в чате: {PAY_COINS} {COIN} и {PAY_CHIPS} 💵 славБакс.\n\n"
-                        f"Приглашено: {len(rows)} · подписались: {ver} · засчитано по сообщениям: {paid}",
+                        f"\nПриглашено: {len(rows)} · подписались: {ver}",
                 reply_markup=kb)
 
 
@@ -245,19 +244,7 @@ async def handle_ref_text(update, context, low, text):
     touch(me)
     _init()
     await settle_inviter_side(context.bot, me.id)
-    url = f"https://t.me/{context.bot.username}?start=inv_{me.id}"
-    rows = db.execute("SELECT paid FROM referrals WHERE inviter=?", (me.id,)).fetchall()
-    paid = sum(1 for r in rows if r["paid"])
-    kb = InlineKeyboardMarkup([[B("📤 Поделиться ссылкой",
-                                  url=f"https://t.me/share/url?url={quote(url)}&text={quote('Заходи в наш чат и играй! 🎮')}")]])
-    await reply(update, f"🤝 <b>Партнёрка</b>\nТвоя ссылка:\n<code>{url}</code>\n\n"
-                        f"Друг переходит по ней и пишет в чат. Когда у него наберётся {NEED_MSGS} сообщений, "
-                        f"ты получаешь <b>{PAY_COINS} {COIN}</b> и <b>{PAY_CHIPS} 💵 славБакс</b>.\n\n"
-                        f"Приглашено: {len(rows)} · засчитано: {paid} · заработано: {paid * PAY_COINS} {COIN}\n"
-                        + (f"🎁 Подарок от бота: каждые {need_n()} друзей, подписавшихся на канал и чат. "
-                           f"Сейчас: {db.execute('SELECT COUNT(*) c FROM referrals WHERE inviter=? AND verified=1', (me.id,)).fetchone()['c']}"
-                           if gift_on() else ""),
-                reply_markup=kb)
+    await show_partner(update, context.bot)
     return True
 
 
