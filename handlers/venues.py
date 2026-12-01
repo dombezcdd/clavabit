@@ -3,6 +3,8 @@
 
 import time
 
+from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup
+
 from config import ALLOWED
 from core.helpers import reply
 from core.utils import touch
@@ -63,5 +65,24 @@ async def handle_venue_text(update, context, low, text):
             await reply(update, f"💵 Выручка {VENUES[v['kind']][0]}: +{n} славБакс. Баланс {chips_of(me.id)}")
     else:
         n = _acc(v)
-        await reply(update, f"{VENUES[v['kind']][0]}: доход {VENUES[v['kind']][2]} 💵/ч, накопилось {n}. «собрать выручку»")
+        await reply(update, f"{VENUES[v['kind']][0]}: доход {VENUES[v['kind']][2]} 💵/ч, накопилось {n}. «собрать выручку»",
+                    reply_markup=InlineKeyboardMarkup([[B("💰 Собрать выручку", callback_data=f"vn:{me.id}:col")]]))
     return True
+
+
+async def on_venue_btn(update, context):
+    q = update.callback_query
+    p = (q.data or "").split(":")
+    if len(p) != 3 or not p[1].isdigit() or q.from_user.id != int(p[1]):
+        return await q.answer("Это не твоё заведение", show_alert=True)
+    v = _mine(q.from_user.id)
+    if not v:
+        return await q.answer("Заведения нет", show_alert=True)
+    n = _acc(v)
+    if n < 1:
+        return await q.answer("Выручки пока нет, зайди позже ⏳", show_alert=True)
+    chips_add(q.from_user.id, n)
+    db.execute("UPDATE venue SET last_collect=? WHERE user_id=?", (time.time(), q.from_user.id))
+    db.commit()
+    await q.answer(f"+{n} славБакс")
+    await q.edit_message_text(f"💵 Выручка {VENUES[v['kind']][0]}: +{n} славБакс. Баланс {chips_of(q.from_user.id)}")

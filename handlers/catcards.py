@@ -47,37 +47,36 @@ def _stats(uid):
     return {r["rarity"]: r["c"] for r in rows}
 
 
-async def handle_cat_text(update, context, low, text):
-    low = low.strip()
-    new = low in ("карточка", "новая карточка", "котик", "карточка кота")
-    coll = low in ("коллекция котят", "моя коллекция", "коллекция карточек", "мои карточки", "коллекция")
-    if not (new or coll) or update.effective_chat.id not in ALLOWED:
-        return False
-    me = update.effective_user
-    touch(me)
-    _init()
-    if coll:
-        st = _stats(me.id)
-        total = sum(st.values())
-        if not total:
-            await reply(update, "У тебя пока нет карточек. Напиши «карточка» 🐱")
-            return True
-        lines = [f"🐱 <b>Коллекция {link(me.id, disp(me))}</b>: {total} шт."]
-        for i, (n, e, _) in enumerate(RARITY):
-            lines.append(f"{e} {n}: {st.get(i, 0)}")
-        best = db.execute("SELECT * FROM cat_cards WHERE user_id=? ORDER BY rarity DESC, id DESC LIMIT 6", (me.id,)).fetchall()
-        try:
-            media = [InputMediaPhoto(b["url"], caption="\n".join(lines) if k == 0 else None, parse_mode=HTML)
-                     for k, b in enumerate(best)]
-            await update.effective_chat.send_media_group(media, reply_to_message_id=update.effective_message.message_id)
-        except Exception:
-            await reply(update, "\n".join(lines))
-        return True
+def _kb(uid):
+    from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup
+    return InlineKeyboardMarkup([[B("🃏 Ещё карточка", callback_data=f"cc:new:{uid}"),
+                                  B("📚 Коллекция", callback_data=f"cc:col:{uid}")]])
+
+
+async def _collection(bot, chat_id, me, reply_to=None):
+    st = _stats(me.id)
+    total = sum(st.values())
+    if not total:
+        return await bot.send_message(chat_id, "У тебя пока нет карточек. Напиши «карточка» 🐱", reply_markup=_kb(me.id))
+    lines = [f"🐱 <b>Коллекция {link(me.id, disp(me))}</b>: {total} шт."]
+    for i, (n, e, _) in enumerate(RARITY):
+        lines.append(f"{e} {n}: {st.get(i, 0)}")
+    best = db.execute("SELECT * FROM cat_cards WHERE user_id=? ORDER BY rarity DESC, id DESC LIMIT 6", (me.id,)).fetchall()
+    try:
+        media = [InputMediaPhoto(b["url"], caption="\n".join(lines) if k == 0 else None, parse_mode=HTML)
+                 for k, b in enumerate(best)]
+        await bot.send_media_group(chat_id, media, reply_to_message_id=reply_to)
+        await bot.send_message(chat_id, "Ещё?", reply_markup=_kb(me.id))
+    except Exception:
+        await bot.send_message(chat_id, "\n".join(lines), parse_mode=HTML, reply_markup=_kb(me.id))
+
+
+async def _new_card(bot, chat_id, me, reply_to=None):
+    """-> секунд до следующей карточки, если ещё рано, иначе 0"""
     last = db.execute("SELECT MAX(created) m FROM cat_cards WHERE user_id=?", (me.id,)).fetchone()["m"] or 0
     left = int(last + CD_SEC - time.time())
     if left > 0:
-        await reply(update, f"⏳ Следующая карточка через {left // 60 + 1} мин.")
-        return True
+        return left
     img_id, url = await asyncio.to_thread(_fetch)
     r = _roll()
     name = random.choice(NAMES)
@@ -87,9 +86,46 @@ async def handle_cat_text(update, context, low, text):
     n, e, _ = RARITY[r]
     total = db.execute("SELECT COUNT(*) c FROM cat_cards WHERE user_id=?", (me.id,)).fetchone()["c"]
     cap = (f"🃏 <b>Новая карточка!</b>\n🐱 Кот: <b>{esc(name)}</b>\n{e} Редкость: <b>{n}</b>\n"
-           f"В коллекции: {total} · «коллекция котят»")
+           f"В коллекции: {total}")
     try:
-        await update.effective_message.reply_photo(url, caption=cap, parse_mode=HTML)
+        await bot.send_photo(chat_id, url, caption=cap, parse_mode=HTML, reply_markup=_kb(me.id),
+                             reply_to_message_id=reply_to)
     except Exception:
-        await reply(update, cap)
+        await bot.send_message(chat_id, cap, parse_mode=HTML, reply_markup=_kb(me.id))
+    return 0
+
+
+async def handle_cat_text(update, context, low, text):
+    low = low.strip()
+    new = low in ("карточка", "новая карточка", "котик", "карточка кота")
+    coll = low in ("коллекция котят", "моя коллекция", "коллекция карточек", "мои карточки", "коллекция")
+    if not (new or coll) or update.effective_chat.id not in ALLOWED:
+        return False
+    me = update.effective_user
+    touch(me)
+    _init()
+    chat_id, mid = update.effective_chat.id, update.effective_message.message_id
+    if coll:
+        await _collection(context.bot, chat_id, me, mid)
+    else:
+        left = await _new_card(context.bot, chat_id, me, mid)
+        if left:
+            await reply(update, f"⏳ Следующая карточка через {left // 60 + 1} мин.", reply_markup=_kb(me.id))
     return True
+
+
+async def on_cat_btn(update, context):
+    q = update.callback_query
+    p = (q.data or "").split(":")
+    if len(p) != 3 or not p[2].isdigit():
+        return await q.answer()
+    if q.from_user.id != int(p[2]):
+        return await q.answer("Это кнопки другого игрока. Напиши «карточка»", show_alert=True)
+    _init()
+    if p[1] == "col":
+        await q.answer()
+        return await _collection(context.bot, q.message.chat_id, q.from_user)
+    left = await _new_card(context.bot, q.message.chat_id, q.from_user)
+    if left:
+        return await q.answer(f"Следующая карточка через {left // 60 + 1} мин ⏳", show_alert=True)
+    await q.answer()

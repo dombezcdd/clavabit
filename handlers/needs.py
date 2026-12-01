@@ -26,6 +26,11 @@ def banner(uid):
     return "\n\n⚫ Тяжёлый день, но ты поел и выспался: зарплата полная 💪"
 
 
+def _next_kb(uid, what):
+    label, key = ("😴 Поспать", "sleep") if what == "sleep" else ("🍽 Поесть", "eat")
+    return InlineKeyboardMarkup([[B(label, callback_data=f"nd:{uid}:open:{key}")]])
+
+
 def _food_kb(uid):
     return InlineKeyboardMarkup([[B(f"{n} · {p} {COIN} ({w})", callback_data=f"nd:{uid}:eat:{k}")]
                                  for k, (n, p, w) in FOOD.items()])
@@ -68,6 +73,18 @@ async def on_needs_btn(update, context):
     if q.from_user.id != int(p[1]):
         return await q.answer("Это не твоё меню", show_alert=True)
     uid = int(p[1])
+    if p[2] == "open":
+        await q.answer()
+        if p[3] == "sleep":
+            if state(uid)[1]:
+                return
+            context.user_data["nd_sl"] = []
+            return await q.edit_message_text("😴 <b>Пора спать.</b> Нажми шаги по порядку: свет → шторы → телефон → лечь.",
+                                             parse_mode=HTML, reply_markup=_sleep_kb(uid, []))
+        if state(uid)[0]:
+            return
+        return await q.edit_message_text(f"🍽 <b>Что берём?</b> Баланс: {coins_of(uid)} {COIN}", parse_mode=HTML,
+                                         reply_markup=_food_kb(uid))
     if p[2] == "eat":
         if state(uid)[0]:
             return await q.answer("Ты уже поел(а)", show_alert=True)
@@ -79,7 +96,8 @@ async def on_needs_btn(update, context):
         give_coins(uid, -it[1])
         mark(uid, "fed")
         await q.answer("Вкусно!")
-        return await q.edit_message_text(f"{it[0]} из места «{it[2]}»: {link(uid, disp(q.from_user))} поел(а) за {it[1]} {COIN} 😋" + banner(uid), parse_mode=HTML)
+        return await q.edit_message_text(f"{it[0]} из места «{it[2]}»: {link(uid, disp(q.from_user))} поел(а) за {it[1]} {COIN} 😋" + banner(uid), parse_mode=HTML,
+                                           reply_markup=None if state(uid)[1] else _next_kb(uid, "sleep"))
     if p[2] == "sl":
         if state(uid)[1]:
             return await q.answer("Ты уже выспал(ся)", show_alert=True)
@@ -94,7 +112,8 @@ async def on_needs_btn(update, context):
             context.user_data["nd_sl"] = []
             mark(uid, "slept")
             await q.answer("Спокойной ночи!")
-            return await q.edit_message_text(f"😴 {link(uid, disp(q.from_user))} выспал(ся) и полон сил ✨" + banner(uid), parse_mode=HTML)
+            return await q.edit_message_text(f"😴 {link(uid, disp(q.from_user))} выспал(ся) и полон сил ✨" + banner(uid), parse_mode=HTML,
+                                           reply_markup=None if state(uid)[0] else _next_kb(uid, "eat"))
         context.user_data["nd_sl"] = done
         await q.answer("Ок")
         await q.edit_message_reply_markup(_sleep_kb(uid, done))

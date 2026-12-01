@@ -185,6 +185,10 @@ def main():
     app.add_handler(CallbackQueryHandler(on_rent_btn, pattern=r"^rn:"))
     app.add_handler(CallbackQueryHandler(on_ttt_btn, pattern=r"^tt:"))
     app.add_handler(CallbackQueryHandler(on_hang_btn, pattern=r"^hg:"))
+    from handlers.catcards import on_cat_btn
+    from handlers.venues import on_venue_btn
+    app.add_handler(CallbackQueryHandler(on_cat_btn, pattern=r"^cc:"))
+    app.add_handler(CallbackQueryHandler(on_venue_btn, pattern=r"^vn:"))
     from handlers.draw import on_webapp_data
     app.add_handler(MessageHandler(filters.StatusUpdate.WEB_APP_DATA, on_webapp_data))
     from handlers.codeword import on_business_message
