@@ -16,7 +16,7 @@ from services.telegraph import telegraph_sync
 
 
 # ============================ МЕНЮ В ЛИЧКЕ БОТА (кнопки внизу) ============================
-MENU_BTNS = ["📋 Команды", "🎮 Мини-игры", "💞 Отношения", "💼 Работа и славКоины", "🛠 Для админов", "ℹ️ О боте"]
+MENU_BTNS = ["📋 Команды", "🎮 Мини-игры", "💞 Отношения", "💼 Работа и славКоины", "🛠 Для админов", "🤝 Партнёрка", "ℹ️ О боте"]
 
 
 SECTION_GAMES = ("🎮 <b>Мини-игры</b> (для всех, прямо в чате)\n"
@@ -48,7 +48,7 @@ SECTION_WORK = ("💼 <b>Работа и славКоины</b>\n"
 
 def menu_kb():
     return ReplyKeyboardMarkup([[MENU_BTNS[0]], [MENU_BTNS[1], MENU_BTNS[2]], [MENU_BTNS[3], MENU_BTNS[4]],
-                                [MENU_BTNS[5]]], resize_keyboard=True)
+                                [MENU_BTNS[5], MENU_BTNS[6]]], resize_keyboard=True)
 
 
 async def private_menu(update):
@@ -59,6 +59,10 @@ async def private_menu(update):
                 "отношения": SECTION_LOVE, "работа и славКоины": SECTION_WORK, "для админов": ADMIN_HELP,
                 "о боте": START_TEXT}
     key = key.replace("миниигры", "мини игры")
+    if key.endswith("партнёрка") or key.endswith("партнерка"):
+        from handlers.referral import show_partner
+        await show_partner(update, msg.get_bot())
+        return
     text = next((v for k, v in sections.items() if key == k or key.endswith(" " + k)), None)
     if text is HELP_TEXT and state_get("tgph_url"):
         await send_commands_link(update)

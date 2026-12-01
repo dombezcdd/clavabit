@@ -216,6 +216,24 @@ async def settle(bot, invited):
         pass
 
 
+async def show_partner(update, bot):
+    me = update.effective_user
+    touch(me)
+    _init()
+    url = f"https://t.me/{bot.username}?start=inv_{me.id}"
+    rows = db.execute("SELECT paid, verified FROM referrals WHERE inviter=?", (me.id,)).fetchall()
+    paid = sum(1 for r in rows if r["paid"])
+    ver = sum(1 for r in rows if r["verified"])
+    kb = InlineKeyboardMarkup([[B("📤 Поделиться ссылкой",
+                                  url=f"https://t.me/share/url?url={quote(url)}&text={quote('Заходи в наш чат и играй! 🎮')}")]])
+    await reply(update, f"🤝 <b>Партнёрка</b>\nТвоя ссылка:\n<code>{url}</code>\n\n"
+                        f"Друг переходит по ссылке, подписывается на канал и чат и нажимает «✅ Я подписался».\n"
+                        f"🎁 Каждые {need_n()} таких друзей: подарок от бота.\n"
+                        f"💰 Когда друг напишет {NEED_MSGS} сообщений в чате: {PAY_COINS} {COIN} и {PAY_CHIPS} 💵 славБакс.\n\n"
+                        f"Приглашено: {len(rows)} · подписались: {ver} · засчитано по сообщениям: {paid}",
+                reply_markup=kb)
+
+
 async def handle_ref_text(update, context, low, text):
     me = update.effective_user
     if update.effective_chat.id in ALLOWED:
