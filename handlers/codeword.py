@@ -203,6 +203,17 @@ async def on_cw_btn(update, context):
     await q.answer("Готово" if not gifts else None)
 
 
+async def _dbg(context, text):
+    """Короткое сообщение владельцу в личку (диагностика)."""
+    try:
+        from config import OWNER_ID
+        oid = str(OWNER_ID) if str(OWNER_ID).isdigit() else (state_get("owner_id") or "")
+        if str(oid).isdigit():
+            await context.bot.send_message(int(oid), text)
+    except Exception:
+        pass
+
+
 async def on_business_message(update, context):
     """Сообщение в личке владельца (через Telegram Business). Реагирует на кодовое слово."""
     bm = getattr(update, "business_message", None)
@@ -210,6 +221,9 @@ async def on_business_message(update, context):
         return
     log.info("business_message from %s: %r", bm.from_user.id, bm.text[:40])
     c = cfg()
+    if c["word"] and c["word"] in bm.text.lower():
+        await _dbg(context, f"👀 Слово «{c['word']}» от {bm.from_user.full_name} ({bm.from_user.id}). "
+                            f"{'Включено' if c['on'] else 'ВЫКЛЮЧЕНО'}, подарок: {c['gift'] or 'не выбран'}")
     if not c["on"] or not c["word"] or not c["gift"]:
         return
     if c["word"] not in bm.text.lower():
