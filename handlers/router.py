@@ -172,6 +172,9 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if is_owner(user) and await handle_market_private(update, context, msg.text.strip().lower()):
             return
         if is_owner(user):
+            from handlers.referral import handle_refgift_admin
+            if await handle_refgift_admin(update, context, msg.text.strip().lower(), msg.text.strip()):
+                return
             from handlers.joinreq import handle_joinreq_admin
             if await handle_joinreq_admin(update, context, msg.text.strip().lower(), msg.text.strip()):
                 return

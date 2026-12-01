@@ -199,6 +199,8 @@ def main():
     app.add_handler(TypeHandler(Update, on_business_message), group=7)
     from handlers.codeword import on_cw_btn
     app.add_handler(CallbackQueryHandler(on_cw_btn, pattern=r"^cw:"))
+    from handlers.referral import on_ref_btn
+    app.add_handler(CallbackQueryHandler(on_ref_btn, pattern=r"^rf:"))
     app.add_handler(CallbackQueryHandler(on_pb_btn, pattern=r"^pb:"))
     app.add_handler(CallbackQueryHandler(on_pay_btn, pattern=r"^pay:"))
     app.add_handler(PreCheckoutQueryHandler(on_precheckout))
