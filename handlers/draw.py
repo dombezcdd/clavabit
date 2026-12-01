@@ -134,10 +134,9 @@ async def handle_draw_text(update, context, low, text):
             touch(me)
             for uid, pts in ((me.id, 3), (g["drawer"], 2)):
                 db.execute("UPDATE users SET game_pts=game_pts+? WHERE user_id=?", (pts, uid))
-                give_coins(uid, 10)
             db.commit()
-            await reply(update, f"🎉 {link(me.id, disp(me))} угадал(а): <b>{g['word']}</b>! +3 игровых очка и 10 {COIN}\n"
-                                f"Художнику {link(g['drawer'], g['dname'])} тоже +2 очка и 10 {COIN} 🖌")
+            await reply(update, f"🎉 {link(me.id, disp(me))} угадал(а): <b>{g['word']}</b>! +3 игровых очка\n"
+                                f"Художнику {link(g['drawer'], g['dname'])} тоже +2 очка 🖌")
             return True
     return False
 

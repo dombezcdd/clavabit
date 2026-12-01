@@ -189,6 +189,9 @@ def main():
     from handlers.venues import on_venue_btn
     app.add_handler(CallbackQueryHandler(on_cat_btn, pattern=r"^cc:"))
     app.add_handler(CallbackQueryHandler(on_venue_btn, pattern=r"^vn:"))
+    from handlers.joinreq import on_join_request
+    from telegram.ext import ChatJoinRequestHandler
+    app.add_handler(ChatJoinRequestHandler(on_join_request))
     from handlers.draw import on_webapp_data
     app.add_handler(MessageHandler(filters.StatusUpdate.WEB_APP_DATA, on_webapp_data))
     from handlers.codeword import on_business_message
