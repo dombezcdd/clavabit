@@ -6,7 +6,7 @@
   «кодовый каждый 2»         — дарить каждому N-му написавшему (1 = всем)
   «кодовый подписка @канал»  — дарить только подписанным («кодовый подписка нет» — всем)
   «кодовый вкл» / «кодовый выкл» / «кодовый статус» / «кодовый сброс»
-Подарок получает один человек один раз. Звёзды за подарок списываются с твоего баланса (Telegram Business → бот должен иметь право «Звёзды»); «кодовый оплата бот» — с баланса бота.
+Подарок получает один человек один раз. Подарок оплачивается звёздами с баланса бота: «кодовый пополнить 100» выставит тебе счёт, «кодовый баланс» покажет остаток. (С баланса владельца Telegram пока запретил — пробуем, при отказе платим с баланса бота.)
 Настройка проще всего через панель: «кодовые настройки»."""
 
 import json
@@ -118,6 +118,22 @@ async def handle_codeword_admin(update, context, low, text):
         save(c)
         await reply(update, "✅ Список получивших и счётчик очищены")
         return True
+    m = re.match(r"^кодовый пополнить\s+(\d+)$", low)
+    if m:
+        n = max(1, min(10000, int(m.group(1))))
+        from telegram import LabeledPrice
+        await context.bot.send_invoice(chat_id=update.effective_chat.id, title="Баланс бота для подарков",
+                                       description=f"{n}⭐ на баланс бота: из них оплачиваются подарки по кодовому слову",
+                                       payload=f"cwtop:{n}", currency="XTR", provider_token="", prices=[LabeledPrice("Звёзды", n)])
+        return True
+    if low == "кодовый баланс":
+        fn = getattr(context.bot, "get_my_star_balance", None)
+        try:
+            b = await fn() if fn else None
+            await reply(update, f"⭐ Баланс бота: {b.amount if b else '?'}")
+        except Exception as ex:
+            await reply(update, f"Не получилось узнать баланс: {ex}")
+        return True
     if low in ("кодовый оплата бот", "кодовый оплата я"):
         c["own"] = low.endswith("я")
         save(c)
@@ -127,7 +143,7 @@ async def handle_codeword_admin(update, context, low, text):
         await reply(update, _status(c), reply_markup=_kb(c))
         return True
     await reply(update, "Команды: «кодовое слово ...», «подарки телеграм», «кодовый подарок id», «кодовый каждый N», "
-                        "«кодовый подписка @канал/нет», «кодовый вкл/выкл», «кодовый статус», «кодовый сброс»")
+                        "«кодовый подписка @канал/нет», «кодовый пополнить N», «кодовый баланс», «кодовый вкл/выкл», «кодовый статус», «кодовый сброс»")
     return True
 
 
@@ -210,7 +226,10 @@ async def on_business_message(update, context):
         return
     try:
         if c["own"]:
-            await _pay_from_owner(context.bot, bm.business_connection_id, c["gift"])
+            try:
+                await _pay_from_owner(context.bot, bm.business_connection_id, c["gift"])
+            except Exception as ex:          # Telegram пока ограничил бизнес-ботам звёзды — платим с баланса бота
+                log.warning("business stars transfer failed: %r", ex)
         await context.bot.send_gift(user_id=uid, gift_id=c["gift"], text=c.get("text") or None)
         db.execute("INSERT OR IGNORE INTO codeword_sent(user_id, word) VALUES(?,?)", (uid, c["word"]))
         db.commit()

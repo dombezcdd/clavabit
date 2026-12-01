@@ -84,6 +84,9 @@ def _parse(payload):
 
 async def on_precheckout(update, context):
     q = update.pre_checkout_query
+    if (q.invoice_payload or "").startswith("cwtop:"):          # пополнение баланса бота владельцем (для подарков)
+        from core.utils import is_owner
+        return await q.answer(ok=is_owner(q.from_user), error_message="Только для владельца")
     parsed = _parse(q.invoice_payload)
     if not parsed or parsed[0] != q.from_user.id or not urow(q.from_user.id):
         return await q.answer(ok=False, error_message="Счёт устарел, выбери набор заново: «пополнить»")
@@ -93,6 +96,8 @@ async def on_precheckout(update, context):
 async def on_paid(update, context):
     m = update.effective_message
     sp = m.successful_payment
+    if (sp.invoice_payload or "").startswith("cwtop:"):
+        return await m.reply_text(f"✅ Баланс бота пополнен на {sp.total_amount}⭐. Теперь подарки по кодовому слову оплачиваются с него.")
     parsed = _parse(sp.invoice_payload)
     if not parsed:
         log.warning("оплата с чужим payload: %r", sp.invoice_payload)
