@@ -104,7 +104,7 @@ async def cmd_buy(update, context):
     _stars_col()
     it = db.execute("SELECT * FROM shop_items WHERE id=?", (it["id"],)).fetchone()
     if biz_blocked(me.id, it):
-        return await reply(update, "🔒 Пока у тебя есть бизнес, подарки дороже 50⭐ недоступны. Доступны более дешёвые подарки")
+        return await reply(update, "🔒 Пока у тебя есть бизнес, доступны только подарки до 50⭐ (с указанной ценой в звёздах). Выбери подешевле")
     left = gift_left(urow(me.id))
     if left > 0:
         return await reply(update, f"🎁 После покупки подарка нужна пауза: следующий можно купить через {fmt_minutes(left // 60 + 1)}")

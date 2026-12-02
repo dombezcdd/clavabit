@@ -59,6 +59,10 @@ def item_stars(it):
 
 
 def biz_blocked(uid, it):
-    """True, если у игрока есть бизнес, а подарок дороже лимита."""
+    """True, если у игрока есть бизнес, а подарок дороже лимита или цена в звёздах не указана
+    (раньше неуказанная цена = 0 и лимит обходился)."""
     from services.jobs import has_business
-    return has_business(uid) and item_stars(it) > BIZ_MAX_GIFT_STARS
+    if not has_business(uid):
+        return False
+    st = item_stars(it) if it is not None else 0
+    return st <= 0 or st > BIZ_MAX_GIFT_STARS

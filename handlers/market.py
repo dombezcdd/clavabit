@@ -112,8 +112,8 @@ async def on_market_btn(update, context):
         from services.economy import _stars_col, biz_blocked
         _stars_col()
         si = db.execute("SELECT * FROM shop_items WHERE name=? LIMIT 1", (m["item"],)).fetchone()
-        if si and biz_blocked(me.id, si):
-            return await q.answer("Пока у тебя есть бизнес, подарки дороже 50⭐ недоступны", show_alert=True)
+        if biz_blocked(me.id, si):
+            return await q.answer("Пока у тебя есть бизнес, доступны только подарки до 50⭐ с указанной ценой", show_alert=True)
     except Exception:
         pass
     gl = gift_left(urow(me.id))

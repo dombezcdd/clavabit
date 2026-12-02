@@ -190,6 +190,12 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = msg.text.strip()
     low = text.lower()
 
+    from handlers.antispam import check_ladder, handle_antispam_admin
+    if is_owner(user) and await handle_antispam_admin(update, context, low):
+        return
+    if await check_ladder(update, context):
+        return
+
     if low.startswith("/анрег") or low.startswith("/рег"):
         val = 0 if low.startswith("/анрег") else 1
         db.execute("UPDATE users SET registered=? WHERE user_id=?", (val, user.id))
