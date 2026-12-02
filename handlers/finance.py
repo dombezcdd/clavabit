@@ -131,6 +131,13 @@ async def _biz_collect(update, me):
     if has_boost(urow(me.id)):
         income = int(income * (1 + BOOST_PCT / 100))
         ev += ("\n" if ev else "") + f"💊 Бонус после лечения: +{BOOST_PCT}%"
+    from services.economy import biz_day_take
+    income, cap_note = biz_day_take(me.id, income)
+    if income <= 0:
+        await reply(update, cap_note)
+        return True
+    if cap_note:
+        ev += ("\n" if ev else "") + cap_note
     give_coins(me.id, income, commit=False)
     db.execute("UPDATE business SET last_collect=? WHERE user_id=?", (time.time(), me.id))
     db.commit()

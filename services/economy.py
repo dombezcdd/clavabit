@@ -13,7 +13,41 @@ COIN = "славКоин"
 BONUS_BASE = 20
 
 
+BIZ_DAY_CAP = 400           # сколько славКоинов в сутки можно собрать с бизнеса (меняется: «лимит бизнеса N»)
+
+
+def biz_cap():
+    from database.state import state_get
+    v = state_get("biz_day_cap")
+    return int(v) if v and v.isdigit() and int(v) > 0 else BIZ_DAY_CAP
+
+
+def biz_day_take(uid, income):
+    """Дневной лимит дохода бизнеса. -> (сколько можно получить, заметка)."""
+    from core.utils import today
+    db.execute("CREATE TABLE IF NOT EXISTS biz_day(user_id INTEGER, day TEXT, got INTEGER DEFAULT 0, PRIMARY KEY(user_id, day))")
+    d = today()
+    r = db.execute("SELECT got FROM biz_day WHERE user_id=? AND day=?", (uid, d)).fetchone()
+    got = r["got"] if r else 0
+    cap = biz_cap()
+    left = cap - got
+    if left <= 0:
+        return 0, f"⛔ Дневной лимит дохода бизнеса исчерпан ({cap} {COIN}). Завтра доход снова пойдёт"
+    take = min(income, left)
+    db.execute("INSERT INTO biz_day(user_id, day, got) VALUES(?,?,?) ON CONFLICT(user_id, day) DO UPDATE SET got=got+?",
+               (uid, d, take, take))
+    note = f"⚠️ Дневной лимит бизнеса: получено {take} из {income} (лимит {cap}/сутки)" if take < income else ""
+    return take, note
+
+
 def give_coins(uid, n, commit=True):
+    if n > 0:
+        try:
+            from services.contest import adjust_income, note_earn
+            n = adjust_income(uid, n)           # штраф победителя конкурса: −30% дохода
+            note_earn(uid, n)
+        except Exception:
+            pass
     db.execute("UPDATE users SET coins=coins+? WHERE user_id=?", (n, uid))
     if commit:
         db.commit()

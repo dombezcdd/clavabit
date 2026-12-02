@@ -195,6 +195,9 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     if await check_ladder(update, context):
         return
+    from handlers.contest import handle_contest_text
+    if await handle_contest_text(update, context, low):
+        return
     from handlers.nickpromo import handle_nickpromo_text
     if await handle_nickpromo_text(update, context, low):
         return
