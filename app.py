@@ -90,6 +90,11 @@ async def post_init(app):
         print(f"Статья «Сотрудничество»: {await coop_article_sync()}")
     except Exception as e:
         print("Статья «Сотрудничество» не опубликована:", repr(e)[:200])
+    try:
+        from services.rules_article import rules_article_sync
+        print(f"Статья «Правила чата»: {await rules_article_sync()}")
+    except Exception as e:
+        print("Статья «Правила чата» не опубликована:", repr(e)[:200])
 
     # post_init вызывается до Application.start(). Запускаем небольшой
     # supervisor, который дождётся app.running и только затем включит scheduler.

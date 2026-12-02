@@ -54,6 +54,26 @@ async def cmd_set_rules(update, context):
 
 @group_only
 async def cmd_rules(update, context):
+    url = state_get("rules_url")
+    if not url:
+        try:
+            from services.rules_article import rules_article_sync
+            url = await rules_article_sync()
+        except Exception:
+            log.exception("rules article")
+    if url:
+        from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+        kb = InlineKeyboardMarkup([[InlineKeyboardButton("📜 Читать правила", url=url)]])
+        try:
+            from handlers.finance import _send_photo
+            from services.rules_card import rules_card
+            await _send_photo(update.effective_message, rules_card,
+                              "📜 <b>Правила чата</b>\nКороткие правила, наказания и как работают конкурсы: в статье по кнопке.",
+                              reply_markup=kb, key="rules_cover")
+            return
+        except Exception:
+            log.exception("rules cover")
+            return await reply(update, "📜 <b>Правила чата</b>", reply_markup=kb)
     t = state_get("rules")
     if t:
         await reply(update, "📜 <b>Правила чата</b>\n" + esc(t))

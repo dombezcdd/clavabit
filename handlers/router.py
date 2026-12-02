@@ -195,6 +195,17 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     if await check_ladder(update, context):
         return
+    from handlers.fine import handle_fine_text
+    if await handle_fine_text(update, context, low, text):
+        return
+    if low == "правила обновить" and is_owner(user):
+        from services.rules_article import rules_article_sync
+        try:
+            await reply(update, f"✅ Правила обновлены: {await rules_article_sync()}")
+        except Exception as ex:
+            from core.utils import esc
+            await reply(update, f"Не вышло опубликовать: {esc(ex)}")
+        return
     from handlers.contest import handle_contest_text
     if await handle_contest_text(update, context, low):
         return
