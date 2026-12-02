@@ -22,6 +22,22 @@ def biz_cap():
     return int(v) if v and v.isdigit() and int(v) > 0 else BIZ_DAY_CAP
 
 
+def biz_activity_mult(uid):
+    """Доход бизнеса зависит от активности владельца в чате за вчера и сегодня. -> (множитель, заметка)"""
+    from datetime import timedelta
+    from config import FMT
+    from core.utils import now
+    n = now()
+    days = (n.strftime(FMT), (n - timedelta(days=1)).strftime(FMT))
+    r = db.execute("SELECT COALESCE(SUM(cnt),0) c FROM daily WHERE user_id=? AND day IN (?,?)", (uid, *days)).fetchone()
+    c = r["c"] if r else 0
+    if c >= 15:
+        return 1.0, ""
+    if c >= 5:
+        return 0.75, f"💤 Мало активности в чате (сообщений за 2 дня: {c}): доход −25%. Пиши в чат, чтобы получать полный доход"
+    return 0.4, f"💤 Ты почти не пишешь в чат (сообщений за 2 дня: {c}): доход −60%. Пиши в чат, чтобы получать полный доход"
+
+
 def biz_day_take(uid, income):
     """Дневной лимит дохода бизнеса. -> (сколько можно получить, заметка)."""
     from core.utils import today
