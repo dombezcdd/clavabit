@@ -11,8 +11,8 @@ from core.ranks import rank_of
 from database.state import state_get, state_set
 
 log = logging.getLogger("antispam")
-SERIES = {}                      # user_id -> [время коротких сообщений]
-SERIES_N, SERIES_SEC = 5, 20     # 5 коротких сообщений за 20 секунд = лесенка
+LAST = {}                        # chat_id -> [user_id, подряд коротких, время первого]
+SERIES_N, SERIES_SEC = 5, 25     # 5 коротких сообщений ПОДРЯД одного человека (без чужих между ними) за 25 секунд
 WARNED = {}
 
 
@@ -22,10 +22,10 @@ def enabled():
 
 def _is_ladder_text(text):
     lines = [l.strip() for l in text.split("\n") if l.strip()]
-    if len(lines) < 4:
+    if len(lines) < 5:
         return False
-    short = sum(1 for l in lines if len(l.split()) <= 2 and len(l) <= 14)
-    return short / len(lines) >= 0.75
+    short = sum(1 for l in lines if len(l.split()) <= 2 and len(l) <= 12)
+    return short / len(lines) >= 0.8
 
 
 def _is_short(text):
@@ -46,14 +46,19 @@ async def check_ladder(update, context):
     msg, user, chat = update.effective_message, update.effective_user, update.effective_chat
     if not enabled() or not msg or not msg.text or chat.id not in ALLOWED:
         return False
+    now = time.time()
+    # серия учитывается только если человек пишет сам по себе: ответ кому-то или чужое сообщение между ними её обрывает
+    st = LAST.get(chat.id)
+    short = _is_short(msg.text) and not msg.reply_to_message
+    if short and st and st[0] == user.id and now - st[2] < SERIES_SEC:
+        st[1] += 1
+    elif short:
+        LAST[chat.id] = st = [user.id, 1, now]
+    else:
+        LAST[chat.id] = st = [user.id, 0, now]
     if rank_of(user) >= 1:
         return False
-    bad = _is_ladder_text(msg.text)
-    if not bad and _is_short(msg.text):
-        now = time.time()
-        arr = [t for t in SERIES.get(user.id, []) if now - t < SERIES_SEC] + [now]
-        SERIES[user.id] = arr[-10:]
-        bad = len(arr) >= SERIES_N
+    bad = _is_ladder_text(msg.text) or (short and st[1] >= SERIES_N)
     if not bad:
         return False
     try:
