@@ -29,11 +29,12 @@ async def tick(app):
     d = n.strftime(FMT)
     db.execute("DELETE FROM mutes WHERE until<?", (time.time(),))
     db.commit()
-    await monopoly_tick(bot)
-    await clan_tick(bot)
-    await court_tick(bot)
-    await bday_tick(bot)
-    await stocks_tick(bot)
+    from handlers.nickpromo import weekly_tick
+    for sub in (monopoly_tick, clan_tick, court_tick, bday_tick, stocks_tick, weekly_tick):
+        try:                                   # сбой одной части не должен ронять остальной планировщик
+            await sub(bot)
+        except Exception:
+            log.exception("tick: %s", getattr(sub, "__name__", sub))
     for name, (h, m), fn in (
         ("question", QUESTION_TIME, lambda: post_question(bot)),
         ("quiz", QUIZ_TIME, lambda: post_quiz(bot)),
