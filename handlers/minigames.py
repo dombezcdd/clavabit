@@ -72,7 +72,8 @@ GAME_WORDS = ["компьютер", "телефон", "собака", "школ�
               "подушка", "телевизор", "гитара", "программа", "сообщение", "чемпион", "приключение"]
 
 
-GAME_START = {"угадай число": "number", "анаграмма": "scramble", "кто быстрее": "speed", "виселица": "hang"}
+GAME_START = {"угадай число": "number", "анаграмма": "scramble", "кто быстрее": "speed", "виселица": "hang",
+              "быстрый счёт": "math", "быстрый счет": "math", "угадай эмодзи": "emoji"}
 
 
 GAME_LIST_WORDS = {"мини игры", "мини-игры", "миниигры"}
@@ -82,6 +83,12 @@ GAME_STOP_WORDS = {"стоп игра", "остановить игру"}
 
 
 HANG_MAX = 7
+
+
+EMOJI_WORDS = {"🐱": "кот", "🐶": "собака", "☀️": "солнце", "🚀": "ракета", "🌈": "радуга", "🍉": "арбуз",
+               "🎸": "гитара", "🐉": "дракон", "🍫": "шоколад", "🎁": "подарок", "🚲": "велосипед", "⚽": "мяч",
+               "📱": "телефон", "🦋": "бабочка", "🍇": "виноград", "🚢": "корабль", "🌙": "луна", "🏠": "дом",
+               "🐟": "рыба", "🎂": "торт", "🍎": "яблоко", "🐘": "слон", "✈️": "самолёт", "🎹": "пианино"}
 
 
 def hang_mask(g):
@@ -237,6 +244,17 @@ def game_launch(chat_id, uid, kind):
         g["word"] = w
         g["until"] = time.time() + 60
         text = f"⚡️ Кто быстрее! Первый, кто напишет слово <b>{w}</b>, побеждает."
+    elif kind == "math":
+        a, b, c = random.randint(12, 60), random.randint(3, 19), random.randint(2, 9)
+        op = random.choice(["+", "-"])
+        g["n"] = a * c + b if op == "+" else a * c - b
+        g["until"] = time.time() + 90
+        text = f"🧮 Быстрый счёт! Кто первым напишет ответ: <b>{a} × {c} {op} {b}</b> = ?"
+    elif kind == "emoji":
+        e, w = random.choice(list(EMOJI_WORDS.items()))
+        g["word"] = w
+        g["until"] = time.time() + 90
+        text = f"🎭 Угадай эмодзи: {e}\nКто первым напишет слово, что это?"
     else:
         g["word"] = random.choice(GAME_WORDS)
         g["opened"] = set()
@@ -252,7 +270,9 @@ def games_kb():
         [InlineKeyboardButton("🔢 Угадай число", callback_data="game:number"),
          InlineKeyboardButton("🔤 Анаграмма", callback_data="game:scramble")],
         [InlineKeyboardButton("⚡️ Кто быстрее", callback_data="game:speed"),
-         InlineKeyboardButton("🪢 Виселица", callback_data="game:hang")]])
+         InlineKeyboardButton("🪢 Виселица", callback_data="game:hang")],
+        [InlineKeyboardButton("🧮 Быстрый счёт", callback_data="game:math"),
+         InlineKeyboardButton("🎭 Угадай эмодзи", callback_data="game:emoji")]])
 
 
 async def on_game_btn(update, context):
@@ -278,7 +298,7 @@ async def games_text(update, context, clean, text):
         await reply(update, "⌛ Время игры вышло, никто не справился.")
     if clean in GAME_LIST_WORDS:
         await reply(update, "🎮 <b>Мини-игры</b> для всех участников\n"
-                            "Нажми кнопку или напиши: «угадай число», «анаграмма», «кто быстрее», «виселица».\n"
+                            "Нажми кнопку или напиши: «угадай число», «анаграмма», «кто быстрее», «виселица», «быстрый счёт», «угадай эмодзи».\n"
                             "Остановить: «стоп игра». Рейтинг побед: «топ игр»",
                     reply_markup=games_kb())
         return True
@@ -319,7 +339,13 @@ async def games_text(update, context, clean, text):
         else:
             await reply(update, "⬆️ Больше" if v < g["n"] else "⬇️ Меньше")
         return True
-    if kind in ("scramble", "speed") and clean == g["word"]:
+    if kind == "math" and clean.lstrip("-").isdigit() and len(clean) <= 6:
+        g.setdefault("players", set()).add(me.id)
+        if int(clean) == g["n"]:
+            GAMES.pop(chat_id, None)
+            await game_win(update, me.id, disp(me), f"Ответ {g['n']}. ", context.bot, g)
+        return True
+    if kind in ("scramble", "speed", "emoji") and clean == g["word"]:
         GAMES.pop(chat_id, None)
         await game_win(update, me.id, disp(me), f"Слово «{g['word']}». ", context.bot, g)
         return True

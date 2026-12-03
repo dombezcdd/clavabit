@@ -116,6 +116,7 @@ async def life_work(update, context):
         else:
             kind, answer = "word", random.choice(FISH if job == "рыбак" else WORDS)
             text = (f"🧹 <b>Уборка.</b> Наведите порядок: напишите слово «{answer}»" if job == "уборщик"
+                    else f"🎪 <b>славикКлуб #{n}.</b> Вы приняты на смену без договора и пенсии. Для подтверждения напишите «{answer}»" if job == "славикклуб"
                     else f"🎣 <b>Рыбалка #{n}.</b> Запишите улов в журнал: слово «{answer}»" if job == "рыбак"
                     else f"🛠 <b>Рабочее задание.</b> Напишите слово «{answer}»")
             hint = f"\n\nВремя: {TASK_MIN} мин."
