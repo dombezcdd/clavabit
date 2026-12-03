@@ -6,7 +6,7 @@ import time
 from telegram import ChatPermissions
 
 from content.texts import ADMIN_HELP
-from core.durations import fmt_minutes, parse_duration
+from core.durations import UNITS, fmt_minutes, parse_duration
 from core.helpers import reply, resolve_target, why_no_target
 from core.ranks import can_act_on, need
 from core.utils import disp, esc, link, today, urow
@@ -220,6 +220,32 @@ WARN_USAGE = "Формат: «варн @юзернейм причина» или
 def _warn_init():
     db.execute("CREATE TABLE IF NOT EXISTS warns(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, reason TEXT, "
                "by_name TEXT, ts REAL)")
+    try:
+        db.execute("ALTER TABLE warns ADD COLUMN until REAL")
+    except Exception:
+        pass
+    # просроченные варны сгорают сами
+    db.execute("DELETE FROM warns WHERE until IS NOT NULL AND until<?", (time.time(),))
+
+
+def warn_days():
+    from database.state import state_get
+    try:
+        return max(1, int(state_get("warn_days") or 30))
+    except ValueError:
+        return 30
+
+
+def _warn_period(rest):
+    """Срок варна из первых слов причины: «7д», «3 дня», «12ч». Нужна единица. -> (минуты, остаток слов)."""
+    if rest:
+        first = rest[0].lower()
+        has_unit = any(c.isalpha() for c in first) or (len(rest) > 1 and rest[1].lower() in UNITS)
+        if has_unit:
+            m, used = parse_duration(rest)
+            if m:
+                return m, rest[used:]
+    return warn_days() * 1440, rest
 
 
 @need("варн")
@@ -233,11 +259,13 @@ async def cmd_warn(update, context):
     actor = update.effective_user
     if not can_act_on(actor, uid):
         return await reply(update, "Нельзя: у этого участника ранг не ниже твоего.")
+    period, rest = _warn_period(list(rest))
     reason = " ".join(rest).strip()[:200]
-    db.execute("INSERT INTO warns(user_id, reason, by_name, ts) VALUES(?,?,?,?)", (uid, reason, disp(actor), time.time()))
+    db.execute("INSERT INTO warns(user_id, reason, by_name, ts, until) VALUES(?,?,?,?,?)",
+               (uid, reason, disp(actor), time.time(), time.time() + period * 60))
     n = db.execute("SELECT COUNT(*) c FROM warns WHERE user_id=?", (uid,)).fetchone()["c"]
     db.commit()
-    text = f"⚠️ {link(uid, name)} получает варн ({n}/{WARN_LIMIT})." + (f"\nПричина: {esc(reason)}" if reason else "")
+    text = f"⚠️ {link(uid, name)} получает варн ({n}/{WARN_LIMIT})." + (f"\nПричина: {esc(reason)}" if reason else "") + f"\n⏳ Сгорит через {fmt_minutes(period)}"
     if n >= WARN_LIMIT:
         until = time.time() + WARN_MUTE_MIN * 60
         try:
@@ -264,6 +292,10 @@ async def cmd_unwarn(update, context):
     row = db.execute("SELECT id FROM warns WHERE user_id=? ORDER BY id DESC LIMIT 1", (uid,)).fetchone()
     if not row:
         return await reply(update, "У этого участника нет варнов.")
+    if rest and rest[0].lower() in ("все", "всё", "all"):
+        db.execute("DELETE FROM warns WHERE user_id=?", (uid,))
+        db.commit()
+        return await reply(update, f"✅ Все варны сняты с {link(uid, name)}.")
     db.execute("DELETE FROM warns WHERE id=?", (row["id"],))
     db.commit()
     n = db.execute("SELECT COUNT(*) c FROM warns WHERE user_id=?", (uid,)).fetchone()["c"]
@@ -276,10 +308,24 @@ async def cmd_warns(update, context):
     uid, name, rest, err = resolve_target(update, list(context.args or []))
     if not uid:
         uid, name = update.effective_user.id, disp(update.effective_user)
-    rows = db.execute("SELECT reason, by_name, ts FROM warns WHERE user_id=? ORDER BY id", (uid,)).fetchall()
+    rows = db.execute("SELECT reason, by_name, ts, until FROM warns WHERE user_id=? ORDER BY id", (uid,)).fetchall()
     if not rows:
         return await reply(update, f"У {link(uid, name)} нет варнов.")
     lines = [f"⚠️ <b>Варны {link(uid, name)}</b>: {len(rows)}/{WARN_LIMIT}"]
     for r in rows:
-        lines.append(f"• {esc(r['reason'] or 'без причины')} (от {esc(r['by_name'])})")
+        left = f", ещё {fmt_minutes((r['until'] - time.time()) // 60 + 1)}" if r["until"] else ""
+        lines.append(f"• {esc(r['reason'] or 'без причины')} (от {esc(r['by_name'])}{left})")
     await reply(update, "\n".join(lines))
+
+
+async def handle_warn_period(update, context, low):
+    """Владелец: «варн срок 14» — на сколько дней по умолчанию выдаётся варн."""
+    if not low.startswith("варн срок"):
+        return False
+    from database.state import state_set
+    parts = low.split()
+    if len(parts) > 2 and parts[2].isdigit() and 1 <= int(parts[2]) <= 365:
+        state_set("warn_days", parts[2])
+    await reply(update, f"⏳ Варн по умолчанию сгорает через {warn_days()} дн.\n«варн срок N» — изменить (дни)\n"
+                        "Свой срок: «варн @юз 7д причина»")
+    return True
