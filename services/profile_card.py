@@ -44,8 +44,12 @@ def profile_card(info, avatar=None):
     info["foot"] = [_clean(x) for x in info["foot"]]
     im = Image.new("RGB", (W, H), BG)
     d = ImageDraw.Draw(im)
+    for yy in range(H):  # фон-градиент в цвет акцента
+        t = yy / H
+        d.line((0, yy, W, yy), fill=tuple(int(BG[i] * (1 - t * .3) + acc[i] * .22 * (1 - t)) for i in range(3)))
     d.rectangle((0, 0, W, 10), fill=acc)
     d.rounded_rectangle((24, 34, W - 24, H - 24), 26, fill=PANEL)
+    d.rounded_rectangle((24, 34, W - 24, H - 24), 26, outline=tuple(int(c * .45) for c in acc), width=2)
     if info.get("vip"):
         gold = (240, 190, 60)
         d.rounded_rectangle((24, 34, W - 24, H - 24), 26, outline=gold, width=5)
@@ -53,6 +57,13 @@ def profile_card(info, avatar=None):
         d.rectangle((0, 0, W, 10), fill=gold)
     # аватар
     cx, cy, R = 120, 150, 70
+    from PIL import ImageFilter
+    glow = Image.new("RGB", (W, H), (0, 0, 0))
+    ImageDraw.Draw(glow).ellipse((cx - R - 10, cy - R - 10, cx + R + 10, cy + R + 10), fill=tuple(int(c * .55) for c in acc))
+    glow = glow.filter(ImageFilter.GaussianBlur(22))
+    from PIL import ImageChops
+    im.paste(ImageChops.add(im, glow))
+    d = ImageDraw.Draw(im)
     if avatar:
         try:
             a = ImageOps.fit(Image.open(BytesIO(avatar)).convert("RGB"), (R * 2, R * 2))
@@ -83,12 +94,15 @@ def profile_card(info, avatar=None):
     fill_w = max(16, int((bx1 - bx0) * info["xp_pct"]))
     d.rounded_rectangle((bx0, by, bx0 + fill_w, by + 16), 8, fill=acc)
     d.text((x0, by + 24), info["xp_left"], font=_font(20), fill=SUB)
+    pct = f"{int(info['xp_pct'] * 100)}%"
+    d.text((bx1, by + 24), pct, font=_font(20, True), fill=acc, anchor="ra")
     # плитки
     tiles = info["tiles"]
     tw, gap, ty = (W - 48 - 40 - gap_total(len(tiles))) // len(tiles), 14, 312
     for i, (lab, val) in enumerate(tiles):
         x = 44 + i * (tw + gap)
         d.rounded_rectangle((x, ty, x + tw, ty + 96), 16, fill=(44, 48, 64))
+        d.rounded_rectangle((x + 12, ty + 90, x + tw - 12, ty + 94), 2, fill=tuple(int(c * .8) for c in acc))
         d.text((x + 12, ty + 12), lab, font=_font(17 if len(tiles) > 4 else 19), fill=SUB)
         d.text((x + 12, ty + 42), str(val), font=_fit(d, str(val), _font, 34, tw - 28), fill=TXT)
     # нижняя строка
