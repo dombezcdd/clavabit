@@ -7,7 +7,7 @@ import time
 from core.utils import urow
 from database.db import db
 
-ROB_CD = 3 * 3600
+ROB_CD = 2 * 3600
 ROB_CHANCE = 0.35
 ROB_MIN_VICTIM = 60          # у жертвы должно быть хотя бы столько
 ROB_MIN_THIEF = 30           # у вора должен быть залог на штраф
@@ -16,8 +16,8 @@ ROB_LEAVE = 30               # после кражи у жертвы остаё�
 ROB_PCT = (0.02, 0.04)       # доля баланса жертвы
 ROB_JAIL_CHANCE = 0.25       # шанс попасть в тюрьму при провале
 ROB_JAIL_MIN = 20
-ROB_DAY_MAX = 1              # попыток в сутки у одного вора
-ROB_LOOT = (5, 10)           # добыча за успешное ограбление
+ROB_DAY_MAX = 2              # попыток в сутки у одного вора
+ROB_LOOT = (15, 120)         # границы добычи; реально 3-6% баланса жертвы в этих рамках
 WANTED_HOURS = 3             # после успешной кражи вор «в розыске»: зарплата ниже
 WANTED_PAY_MULT = 0.8
 ROB_GUARD = 3600             # после ограбления жертву час не трогают
@@ -80,7 +80,9 @@ def rob(thief_id, victim_id):
             g = random.choice(guards)
             return "pet", (fine, g["name"], g["kind"])
         return "caught", (fine, jailed)
-    amount = min(random.randint(*ROB_LOOT), max(0, v["coins"] - ROB_LEAVE))
+    pct = random.uniform(0.03, 0.06)
+    amount = int(min(max(ROB_LOOT[0], (v["coins"] or 0) * pct), ROB_LOOT[1]))
+    amount = max(0, min(amount, (v["coins"] or 0) - ROB_LEAVE))
     db.execute("UPDATE users SET coins=coins-? WHERE user_id=?", (amount, victim_id))
     db.execute("UPDATE users SET coins=coins+? WHERE user_id=?", (amount, thief_id))
     state_set(f"wanted_{thief_id}", int(time.time() + WANTED_HOURS * 3600))

@@ -191,6 +191,10 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     low = text.lower()
 
     from handlers.antispam import check_ladder, handle_antispam_admin
+    if is_owner(user):
+        from handlers.antichannel import handle_antichannel_admin
+        if await handle_antichannel_admin(update, context, low):
+            return
     if is_owner(user) and await handle_antispam_admin(update, context, low):
         return
     if await check_ladder(update, context):

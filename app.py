@@ -158,6 +158,8 @@ def main():
         ("orders", cmd_orders), ("gifts", cmd_gifts), ("market", cmd_market), ("sell", cmd_sell), ("unsell", cmd_unsell), ("done", cmd_order_done),
     ):
         app.add_handler(CommandHandler(name, fn))
+    from handlers.antichannel import on_channel_sender
+    app.add_handler(MessageHandler(filters.SenderChat.ALL & ~filters.StatusUpdate.ALL & filters.UpdateType.MESSAGE, on_channel_sender), group=-2)
     app.add_handler(MessageHandler(filters.ALL & ~filters.StatusUpdate.ALL & filters.UpdateType.MESSAGE, on_any_message), group=-1)
     app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, on_new_members))
     app.add_handler(MessageHandler(
