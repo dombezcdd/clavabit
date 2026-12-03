@@ -66,6 +66,12 @@ async def check_ladder(update, context):
     except Exception as ex:
         log.warning("не смог удалить: %r", ex)
         return False
+    try:                                    # спам-лесенка снижает очки в конкурсе
+        from services import contest as C
+        if C.active():
+            C.adjust(user.id, -4)
+    except Exception:
+        pass
     now = time.time()
     if now - WARNED.get(user.id, 0) > 120:           # предупреждаем не чаще раза в 2 минуты
         WARNED[user.id] = now

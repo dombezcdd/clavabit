@@ -2,6 +2,7 @@
 """Конкурс каждые 3 дня. Планировщик + команды: «конкурс» (статус и топ), владелец: «конкурс старт/итог/вкл/выкл», «лимит бизнеса N»."""
 
 import logging
+import re
 import time
 
 from config import CHAT_ID, HTML
@@ -46,7 +47,7 @@ async def contest_tick(bot):
     elif state_get("contest_mid") != "1" and time.time() > start + (end - start) / 2:
         state_set("contest_mid", "1")
         top = C.scores()[:5]
-        lines = [f"{i}. {link(u, esc(n))}: {sc}" for i, (u, n, sc, e, m) in enumerate(top, 1)]
+        lines = [f"{i}. {link(u, esc(C.clean_name(n)))}: {sc}" for i, (u, n, sc, e, m) in enumerate(top, 1)]
         await bot.send_message(CHAT_ID, "⏳ <b>Конкурс: половина пути</b>\nДо итога " + _fmt_left(end) + "\n" +
                                ("\n".join(lines) if lines else "Пока никто не набрал очков, самое время начать!") +
                                "\n\nДогнать можно, особенно если работаешь и общаешься 😉", parse_mode=HTML)
@@ -58,7 +59,7 @@ async def announce_finish(bot):
         await bot.send_message(CHAT_ID, "🏁 <b>Итоги конкурса</b>: никто не набрал достаточно очков. Следующий конкурс уже открыт!", parse_mode=HTML)
         return
     medals = ["🥇", "🥈", "🥉", "🏅"]
-    lines = [f"{medals[min(i, 3)]} {link(u, esc(n))}: {sc} очков" for i, (u, n, sc, b) in enumerate(res)]
+    lines = [f"{medals[min(i, 3)]} {link(u, esc(C.clean_name(n)))}: {sc} очков" for i, (u, n, sc, b) in enumerate(res)]
     await bot.send_message(CHAT_ID, "🏁 <b>Итоги конкурса!</b>\n" + "\n".join(lines) +
                            f"\n\nПобедители получат подарки от владельца 🎁 Их монеты обнулены, а доход на {C.PENALTY_D} дня "
                            f"снижен на {C.PENALTY_PCT}%. Новый конкурс уже открыт, участвуй!", parse_mode=HTML)
@@ -72,6 +73,47 @@ async def announce_finish(bot):
                    "\n".join(f"• {n} (id {u}), очков {sc}, монет было {b}" for u, n, sc, b in res))
     except Exception:
         pass
+
+
+async def _adjust(update, m):
+    from core.utils import find_by_username, touch
+    act, un, amt, reason = m.group(1), m.group(2), m.group(3), (m.group(4) or "").strip()
+    rep = update.effective_message.reply_to_message
+    if un:
+        row = find_by_username(un)
+        if not row:
+            await reply(update, "Не нашёл такого участника.")
+            return True
+        uid, name = row["user_id"], row["name"]
+    elif rep and rep.from_user and not rep.from_user.is_bot:
+        touch(rep.from_user)
+        uid, name = rep.from_user.id, rep.from_user.full_name
+    else:
+        await reply(update, "Формат: «конкурс минус @юз 100 причина», «конкурс минус @юз 50% причина», "
+                            "«конкурс обнулить @юз» или «конкурс вернуть @юз» (можно ответом на сообщение).")
+        return True
+    if not C.active():
+        await reply(update, "Сейчас набор на конкурс не идёт.")
+        return True
+    cur = C.score_of(uid)
+    before = cur[2] if cur else 0
+    if act == "вернуть":
+        C.reset_adjust(uid)
+        txt = "вернул очки"
+    elif act == "обнулить":
+        C.adjust(uid, -max(before, 0) - 10 ** 6)
+        txt = "обнулил очки за спам"
+    else:
+        if not amt:
+            await reply(update, "Сколько снять? «конкурс минус @юз 100» или «50%».")
+            return True
+        d = before * min(int(amt[:-1]), 100) // 100 if amt.endswith("%") else int(amt)
+        C.adjust(uid, -d)
+        txt = f"снял {d} очков за спам"
+    now = C.score_of(uid)
+    await reply(update, f"⚖️ Конкурс: {link(uid, esc(C.clean_name(name)))}: {txt}"
+                        + (f" ({esc(reason)})" if reason else "") + f"\nБыло {before}, стало {now[2] if now else 0}")
+    return True
 
 
 async def handle_contest_text(update, context, low):
@@ -90,6 +132,9 @@ async def handle_contest_text(update, context, low):
     arg = low[len("конкурс"):].strip()
     if arg in ("старт", "итог", "вкл", "выкл") and not is_owner(me):
         return True
+    m = re.match(r"^(минус|обнулить|вернуть)\s*(?:@(\w+))?\s*(\d+%?)?\s*(.*)$", arg, re.S)
+    if m and is_owner(me):
+        return await _adjust(update, m)
     if arg == "вкл" or arg == "выкл":
         state_set("contest_on", "1" if arg == "вкл" else "0")
         await reply(update, "✅ Конкурс " + ("включён" if arg == "вкл" else "выключен"))
@@ -107,7 +152,7 @@ async def handle_contest_text(update, context, low):
     end = float(state_get("contest_end"))
     sc = C.scores()
     mine = next(((i, r) for i, r in enumerate(sc, 1) if r[0] == me.id), None)
-    lines = [f"{i}. {link(u, esc(n))}: {s}" for i, (u, n, s, e, m) in enumerate(sc[:10], 1)]
+    lines = [f"{i}. {link(u, esc(C.clean_name(n)))}: {s}" for i, (u, n, s, e, m) in enumerate(sc[:10], 1)]
     txt = (f"🏆 <b>Конкурс</b>: до итога {_fmt_left(end)}\nОчки = заработанные славКоины + 2 за сообщение.\n\n" +
            ("\n".join(lines) if lines else "Пока никто не набрал очков") +
            (f"\n\nТы: {mine[0]} место, {mine[1][2]} очков" if mine else "\n\nУ тебя пока нет очков: поработай и пообщайся!"))
