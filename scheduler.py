@@ -31,7 +31,8 @@ async def tick(app):
     db.commit()
     from handlers.nickpromo import weekly_tick
     from handlers.contest import contest_tick
-    for sub in (monopoly_tick, clan_tick, court_tick, bday_tick, stocks_tick, weekly_tick, contest_tick):
+    from handlers.crypto import crypto_tick
+    for sub in (monopoly_tick, clan_tick, court_tick, bday_tick, stocks_tick, weekly_tick, contest_tick, crypto_tick):
         try:                                   # сбой одной части не должен ронять остальной планировщик
             await sub(bot)
         except Exception:

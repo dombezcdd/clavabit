@@ -315,6 +315,9 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if await handle_coop_text(update, context, cmd_low, text):
         return
 
+    from handlers.crypto import handle_crypto_text
+    if await handle_crypto_text(update, context, cmd_low, text):
+        return
     if await handle_court_text(update, context, cmd_low, text):
         return
 

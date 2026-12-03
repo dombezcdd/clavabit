@@ -166,6 +166,13 @@ async def on_webapp_data(update, context):
     msg = update.effective_message
     me = update.effective_user
     try:
+        _d = json.loads(msg.web_app_data.data)
+    except Exception:
+        _d = None
+    if isinstance(_d, dict) and _d.get("a") == "w":
+        from handlers.crypto import on_wallet_data
+        return await on_wallet_data(update, context, _d)
+    try:
         data = json.loads(msg.web_app_data.data)
         gid = str(data["g"])
         strokes = [(int(s[0]), int(s[1]), str(s[2])) for s in data["s"][:400]]

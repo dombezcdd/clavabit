@@ -51,6 +51,7 @@ SHOP_PRICE_MULT = 5        # множитель цен в магазине по�
 JOB_PAY_MULT = 0.55        # множитель зарплаты на работах (меньше = монет меньше)
 
 # ---- Mini App (игры в Telegram) ----
+WALLET_URL = os.getenv("WALLET_URL", "https://dombezcdd.github.io/clavabit/wallet.html")   # кошелёк-мини-апп (GitHub Pages)
 DRAW_URL = os.getenv("DRAW_URL", "https://dombezcdd.github.io/clavabit/draw.html")   # страница «Рисовалки» (GitHub Pages)
 MINI_APP = "work"          # короткое имя приложения из BotFather (/newapp). Пусто = мини-приложение выключено
 MINI_SESSION_MIN = 15      # секунд: результат, пришедший быстрее, не засчитывается
@@ -63,4 +64,4 @@ MONO_MAX_ROUNDS = 25       # кругов до подсчёта богатств
 MONO_TURN_TIMEOUT = 120    # секунд на ход, потом бот сам бросит кубики
 MONO_IDLE_END = 1200       # секунд без действий людей: игра закрывается
 
-BOT_VERSION = 175
+BOT_VERSION = 176
