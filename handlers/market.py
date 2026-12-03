@@ -109,9 +109,11 @@ async def on_market_btn(update, context):
     if m["seller"] == me.id:
         return await q.answer("Это твой лот", show_alert=True)
     try:
-        from services.economy import _stars_col, biz_blocked
+        from services.economy import _stars_col, biz_blocked, high_blocked
         _stars_col()
         si = db.execute("SELECT * FROM shop_items WHERE name=? LIMIT 1", (m["item"],)).fetchone()
+        if high_blocked(si):
+            return await q.answer("На время конкурса подарки от 100⭐ недоступны", show_alert=True)
         if biz_blocked(me.id, si):
             return await q.answer("Пока у тебя есть бизнес, доступны только подарки до 50⭐ с указанной ценой", show_alert=True)
     except Exception:

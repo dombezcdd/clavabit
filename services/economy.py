@@ -108,6 +108,31 @@ def item_stars(it):
         return 0
 
 
+HIGH_STARS = 100            # подарки от этой цены (в звёздах) можно временно запретить
+
+
+def high_ban_on():
+    """«запрет дорогих авто» (по умолчанию): подарки от 100⭐ недоступны, пока идёт конкурс; «вкл» — всегда; «выкл» — никогда."""
+    from database.state import state_get
+    mode = state_get("gift_ban") or "auto"
+    if mode == "1":
+        return True
+    if mode == "0":
+        return False
+    try:
+        from services.contest import active
+        return active()
+    except Exception:
+        return False
+
+
+def high_blocked(it):
+    return it is not None and high_ban_on() and item_stars(it) >= HIGH_STARS
+
+
+HIGH_MSG = f"🔒 На время конкурса подарки от {HIGH_STARS}⭐ недоступны. Выбери подарок подешевле или дождись итогов"
+
+
 def biz_blocked(uid, it):
     """True, если у игрока есть бизнес, а подарок дороже лимита или цена в звёздах не указана
     (раньше неуказанная цена = 0 и лимит обходился)."""

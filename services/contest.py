@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Конкурс каждые 3 дня: 3 победителя по очкам = заработанные славКоины за период + 2 за каждое сообщение (до 300).
+"""Конкурс каждые 3 дня (участие добровольное, по кнопке): 3 победителя по очкам = заработанные славКоины за период + 2 за каждое сообщение (до 300).
 Считается прирост, а не баланс, поэтому выигрывают и новички. Владелец не участвует, повторно подряд не побеждает.
 У победителей монеты обнуляются, а доход снижается на 30% на 3 дня. Подарки победителям выдаёт владелец вручную."""
 
@@ -23,6 +23,7 @@ def _init():
     db.execute("CREATE TABLE IF NOT EXISTS contest_earn(cid INTEGER, user_id INTEGER, amt INTEGER DEFAULT 0, PRIMARY KEY(cid, user_id))")
     db.execute("CREATE TABLE IF NOT EXISTS contest_snap(cid INTEGER, user_id INTEGER, total INTEGER, PRIMARY KEY(cid, user_id))")
     db.execute("CREATE TABLE IF NOT EXISTS contest_adj(cid INTEGER, user_id INTEGER, delta INTEGER DEFAULT 0, PRIMARY KEY(cid, user_id))")
+    db.execute("CREATE TABLE IF NOT EXISTS contest_join(cid INTEGER, user_id INTEGER, ts REAL, PRIMARY KEY(cid, user_id))")
     db.execute("CREATE TABLE IF NOT EXISTS contest_pen(user_id INTEGER PRIMARY KEY, until REAL)")
     db.execute("CREATE TABLE IF NOT EXISTS contest_win(cid INTEGER, user_id INTEGER, name TEXT, score INTEGER, PRIMARY KEY(cid, user_id))")
 
@@ -72,6 +73,28 @@ def _is_owner(uid):
     return str(uid) == str(oid)
 
 
+def join(uid, cid=None):
+    _init()
+    db.execute("INSERT OR IGNORE INTO contest_join(cid, user_id, ts) VALUES(?,?,?)", (cid or _cid(), uid, time.time()))
+    db.commit()
+
+
+def leave(uid, cid=None):
+    _init()
+    db.execute("DELETE FROM contest_join WHERE cid=? AND user_id=?", (cid or _cid(), uid))
+    db.commit()
+
+
+def joined(uid, cid=None):
+    _init()
+    return db.execute("SELECT 1 FROM contest_join WHERE cid=? AND user_id=?", (cid or _cid(), uid)).fetchone() is not None
+
+
+def joined_count(cid=None):
+    _init()
+    return db.execute("SELECT COUNT(*) c FROM contest_join WHERE cid=?", (cid or _cid(),)).fetchone()["c"]
+
+
 def adjust(uid, delta, cid=None):
     """Накопительная корректировка очков (спам: минус, вернуть: сброс)."""
     _init()
@@ -106,11 +129,12 @@ def scores(cid=None, include_all=False):
     snap = {r["user_id"]: r["total"] for r in db.execute("SELECT user_id, total FROM contest_snap WHERE cid=?", (cid,)).fetchall()}
     earn = {r["user_id"]: r["amt"] for r in db.execute("SELECT user_id, amt FROM contest_earn WHERE cid=?", (cid,)).fetchall()}
     adj = {r["user_id"]: r["delta"] for r in db.execute("SELECT user_id, delta FROM contest_adj WHERE cid=?", (cid,)).fetchall()}
+    in_ = {r["user_id"] for r in db.execute("SELECT user_id FROM contest_join WHERE cid=?", (cid,)).fetchall()}
     last_win = {r["user_id"] for r in db.execute(
         "SELECT user_id FROM contest_win WHERE cid=?", (cid - 1,)).fetchall()}
     for u in db.execute("SELECT user_id, name, total, registered FROM users").fetchall():
         uid = u["user_id"]
-        if not include_all and (_is_owner(uid) or not u["registered"] or uid in last_win):
+        if not include_all and (_is_owner(uid) or not u["registered"] or uid in last_win or uid not in in_):
             continue
         msgs = max(0, (u["total"] or 0) - snap.get(uid, u["total"] or 0))
         e = earn.get(uid, 0)

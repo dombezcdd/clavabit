@@ -70,7 +70,7 @@ async def cmd_duels(update, context):
 
 @group_only
 async def cmd_shop(update, context):
-    from services.economy import _stars_col, biz_blocked, item_stars
+    from services.economy import _stars_col, biz_blocked, high_blocked, item_stars
     _stars_col()
     items = db.execute("SELECT * FROM shop_items WHERE active=1 ORDER BY id").fetchall()
     if not items:
@@ -80,8 +80,10 @@ async def cmd_shop(update, context):
     for it in items:
         stock = "" if it["stock"] < 0 else f" · осталось {it['stock']}"
         st = f" · {item_stars(it)}⭐" if item_stars(it) else ""
-        lock = " 🔒" if biz_blocked(update.effective_user.id, it) else ""
+        lock = " 🔒" if (biz_blocked(update.effective_user.id, it) or high_blocked(it)) else ""
         lines.append(f"<b>{it['id']}.</b> {esc(it['name'])} — {shop_price(it)} {COIN}{st}{stock}{lock}")
+    if any(high_blocked(it) for it in items):
+        lines.append("\n🔒 На время конкурса подарки от 100⭐ недоступны")
     if any(biz_blocked(update.effective_user.id, it) for it in items):
         lines.append("\n🔒 У владельцев бизнеса нет доступа к подаркам дороже 50⭐")
     lines.append("\nКупить: «купить 1» (номер товара). Приз выдаёт владелец вручную")
@@ -100,9 +102,11 @@ async def cmd_buy(update, context):
         return await reply(update, "Нет такого товара. Список: «магазин»")
     if it["stock"] == 0:
         return await reply(update, "Товар закончился 😔")
-    from services.economy import _stars_col, biz_blocked
+    from services.economy import HIGH_MSG, _stars_col, biz_blocked, high_blocked
     _stars_col()
     it = db.execute("SELECT * FROM shop_items WHERE id=?", (it["id"],)).fetchone()
+    if high_blocked(it):
+        return await reply(update, HIGH_MSG)
     if biz_blocked(me.id, it):
         return await reply(update, "🔒 Пока у тебя есть бизнес, доступны только подарки до 50⭐ (с указанной ценой в звёздах). Выбери подешевле")
     left = gift_left(urow(me.id))
