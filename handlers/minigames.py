@@ -73,7 +73,7 @@ GAME_WORDS = ["компьютер", "телефон", "собака", "школ�
 
 
 GAME_START = {"угадай число": "number", "анаграмма": "scramble", "кто быстрее": "speed", "виселица": "hang",
-              "быстрый счёт": "math", "быстрый счет": "math", "угадай эмодзи": "emoji"}
+              "быстрый счёт": "math", "быстрый счет": "math", "угадай эмодзи": "emoji", "правда или ложь": "tf"}
 
 
 GAME_LIST_WORDS = {"мини игры", "мини-игры", "миниигры"}
@@ -85,6 +85,12 @@ GAME_STOP_WORDS = {"стоп игра", "остановить игру"}
 HANG_MAX = 7
 
 
+TF_FACTS = [("Солнце — это звезда", True), ("Молния никогда не бьёт в одно место дважды", False),
+            ("У осьминога три сердца", True), ("Великая Китайская стена видна из космоса невооружённым глазом", False),
+            ("Мёд может храниться тысячи лет", True), ("Летучие мыши слепые", False),
+            ("Вода кипит при 100°C на уровне моря", True), ("Человек использует только 10% мозга", False),
+            ("Банан — это ягода", True), ("Сахара — самая большая пустыня мира", False),
+            ("Венера горячее Меркурия", True), ("Страусы прячут голову в песок", False)]
 EMOJI_WORDS = {"🐱": "кот", "🐶": "собака", "☀️": "солнце", "🚀": "ракета", "🌈": "радуга", "🍉": "арбуз",
                "🎸": "гитара", "🐉": "дракон", "🍫": "шоколад", "🎁": "подарок", "🚲": "велосипед", "⚽": "мяч",
                "📱": "телефон", "🦋": "бабочка", "🍇": "виноград", "🚢": "корабль", "🌙": "луна", "🏠": "дом",
@@ -250,6 +256,11 @@ def game_launch(chat_id, uid, kind):
         g["n"] = a * c + b if op == "+" else a * c - b
         g["until"] = time.time() + 90
         text = f"🧮 Быстрый счёт! Кто первым напишет ответ: <b>{a} × {c} {op} {b}</b> = ?"
+    elif kind == "tf":
+        fact, val = random.choice(TF_FACTS)
+        g["word"] = "правда" if val else "ложь"
+        g["until"] = time.time() + 60
+        text = f"🧠 Правда или ложь?\n<b>{fact}</b>\nКто первым напишет «правда» или «ложь» верно, тот и выигрывает."
     elif kind == "emoji":
         e, w = random.choice(list(EMOJI_WORDS.items()))
         g["word"] = w
@@ -272,7 +283,8 @@ def games_kb():
         [InlineKeyboardButton("⚡️ Кто быстрее", callback_data="game:speed"),
          InlineKeyboardButton("🪢 Виселица", callback_data="game:hang")],
         [InlineKeyboardButton("🧮 Быстрый счёт", callback_data="game:math"),
-         InlineKeyboardButton("🎭 Угадай эмодзи", callback_data="game:emoji")]])
+         InlineKeyboardButton("🎭 Угадай эмодзи", callback_data="game:emoji")],
+        [InlineKeyboardButton("🧠 Правда или ложь", callback_data="game:tf")]])
 
 
 async def on_game_btn(update, context):
@@ -345,7 +357,7 @@ async def games_text(update, context, clean, text):
             GAMES.pop(chat_id, None)
             await game_win(update, me.id, disp(me), f"Ответ {g['n']}. ", context.bot, g)
         return True
-    if kind in ("scramble", "speed", "emoji") and clean == g["word"]:
+    if kind in ("scramble", "speed", "emoji", "tf") and clean == g["word"]:
         GAMES.pop(chat_id, None)
         await game_win(update, me.id, disp(me), f"Слово «{g['word']}». ", context.bot, g)
         return True

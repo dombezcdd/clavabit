@@ -256,16 +256,31 @@ def _list_kb():
     return InlineKeyboardMarkup(rows)
 
 
+def _spark(vals, n=16):
+    """Мини-график цены из блоков"""
+    vals = vals[-n:]
+    if len(vals) < 2:
+        return ""
+    lo, hi = min(vals), max(vals)
+    if hi == lo:
+        return "▄" * len(vals)
+    return "".join("▁▂▃▄▅▆▇█"[int((v - lo) / (hi - lo) * 7)] for v in vals)
+
+
 def _card(uid, s):
     h = holding(uid, s["sym"])
     ch = (s["price"] - s["prev"]) / s["prev"] * 100 if s["prev"] else 0
     hist = history(s["sym"])
     lines = [f"{'🟢' if ch >= 0 else '🔴'} <b>{s['sym']}</b> · {esc(s['name'])}",
              f"Цена: <b>{s['price']:.2f}</b> {COIN} ({ch:+.1f}%) · за сутки: {min(hist):.2f}…{max(hist):.2f}",
+             f"<code>{_spark(hist)}</code>" + (" · ⚠️ высокий риск (мемкоин)" if s["vol"] >= 0.10 else ""),
              f"У тебя: {h['qty'] if h else 0} шт. · баланс {coins_of(uid)} {COIN}",
              f"Лимит вложений сегодня: {spent_today(uid)}/{STOCK_DAY_LIMIT} · комиссия продажи {int(STOCK_FEE * 100)}%"]
     if h:
-        lines.append(f"Вложено {h['cost']}, сейчас {int(s['price'] * h['qty'])}")
+        now_v = int(s["price"] * h["qty"])
+        net = int(now_v * (1 - STOCK_FEE)) - (h["cost"] or 0)
+        pc = net / h["cost"] * 100 if h["cost"] else 0
+        lines.append(f"Вложено {h['cost']}, сейчас {now_v} · итог после комиссии: <b>{'+' if net >= 0 else ''}{net}</b> ({pc:+.1f}%)")
     w = _why_txt(s["sym"])
     if w:
         lines.append(f"💬 Новость: {w}")
