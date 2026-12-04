@@ -48,7 +48,7 @@ HTML = ParseMode.HTML
 # ---- экономика (меняй числа здесь) ----
 MSG_COINS_EVERY = 60       # 1 монета за каждые N сообщений
 SHOP_PRICE_MULT = 5        # множитель цен в магазине подарков (цена из «добавить товар» умножается)
-JOB_PAY_MULT = 0.55        # множитель зарплаты на работах (меньше = монет меньше)
+JOB_PAY_MULT = 0.4         # множитель зарплаты на работах (меньше = монет меньше)
 
 # ---- Mini App (игры в Telegram) ----
 WALLET_URL = os.getenv("WALLET_URL", "https://dombezcdd.github.io/clavabit/wallet.html")   # кошелёк-мини-апп (GitHub Pages)
@@ -64,4 +64,4 @@ MONO_MAX_ROUNDS = 25       # кругов до подсчёта богатств
 MONO_TURN_TIMEOUT = 120    # секунд на ход, потом бот сам бросит кубики
 MONO_IDLE_END = 1200       # секунд без действий людей: игра закрывается
 
-BOT_VERSION = 176
+BOT_VERSION = 177
