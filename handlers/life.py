@@ -88,6 +88,19 @@ async def on_life_btn(update, context):
     row = urow(uid)
     if not row:
         return await q.answer("Напиши что-нибудь в чат, чтобы бот тебя запомнил", show_alert=True)
+    if kind == "jpg":
+        from telegram import InputMediaPhoto
+        from handlers.work import jobs_page
+        from services.life_cards import jobs_card
+        items, cap, kb, cur = jobs_page(uid, int(key) if key.isdigit() else 0)
+        try:
+            if q.message.photo:
+                await q.edit_message_media(InputMediaPhoto(jobs_card(items, cur), caption=cap, parse_mode=HTML), reply_markup=kb)
+            else:
+                await q.edit_message_text(cap, parse_mode=HTML, reply_markup=kb)
+        except Exception:
+            pass
+        return await q.answer()
     chat = q.message.chat.id
     text, api, pic, gif = None, None, None, None
     if kind == "job":

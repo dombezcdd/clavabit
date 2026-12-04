@@ -23,9 +23,12 @@ from services.miniapp import mini_enabled, mini_link, mini_open
 from services.relations import pair_of, spark_add
 
 
-async def life_jobs_find(update, context):
-    me = update.effective_user
-    row = urow(me.id)
+JOBS_PER_PAGE = 6
+
+
+def jobs_page(uid, page=0):
+    """-> (items для карточки, подпись, кнопки, текущая страница, всего страниц, строка)"""
+    row = urow(uid)
     lines = ["💼 <b>Биржа труда</b>"]
     if row["job"] in JOBS:
         lines.append(f"Сейчас ты работаешь: <b>{JOBS[row['job']][0]}</b>\n«работать» — выйти на смену, «уволиться» — сменить работу")
@@ -43,24 +46,32 @@ async def life_jobs_find(update, context):
     if locked:
         nxt = locked[0]
         lines.append(f"Ближайшая цель: <b>{nxt[1]}</b>, нужно {', '.join(nxt[4])}")
-    lines.append("")
-    lines.append("Нажми на профессию: ✅ устроиться, 🔒 покажу, чего не хватает 👇")
-    btns = [InlineKeyboardButton(f"{name} · {shown_pay(pay)}", callback_data=f"life:job:{me.id}:{k}")
-            for k, name, pay, cd, _ in avail]
-    btns += [InlineKeyboardButton(f"🔒 {name} · {shown_pay(pay)}", callback_data=f"life:job:{me.id}:{k}")
-             for k, name, pay, cd, _ in locked]
-    kb = own_kb([btns[i:i + 2] for i in range(0, len(btns), 2)]) if btns else None
+    allj = [(x, False) for x in avail] + [(x, True) for x in locked]
+    pages = max(1, (len(allj) + JOBS_PER_PAGE - 1) // JOBS_PER_PAGE)
+    page = max(0, min(page, pages - 1))
+    part = allj[page * JOBS_PER_PAGE:(page + 1) * JOBS_PER_PAGE]
+    lines.append(f"\nСтраница {page + 1}/{pages}. Нажми на профессию: ✅ устроиться, 🔒 покажу, чего не хватает 👇")
+    btns = [InlineKeyboardButton(("🔒 " if lk else "") + f"{x[1]} · {shown_pay(x[2])}", callback_data=f"life:job:{uid}:{x[0]}")
+            for x, lk in part]
+    rows = [btns[i:i + 2] for i in range(0, len(btns), 2)]
+    if pages > 1:
+        rows.append([InlineKeyboardButton("◀", callback_data=f"life:jpg:{uid}:{(page - 1) % pages}"),
+                     InlineKeyboardButton(f"{page + 1}/{pages}", callback_data=f"life:jpg:{uid}:{page}"),
+                     InlineKeyboardButton("▶", callback_data=f"life:jpg:{uid}:{(page + 1) % pages}")])
+    items = [(x[0], x[1], shown_pay(x[2]), shown_cd(x[3], x[2]), lk) for x, lk in part]
+    return items, "\n".join(lines)[:1000], own_kb(rows), row["job"]
+
+
+async def life_jobs_find(update, context):
+    me = update.effective_user
+    items, cap, kb, cur = jobs_page(me.id, 0)
     try:
         from handlers.finance import _send_photo
         from services.life_cards import jobs_card
-        items = [(k, name, shown_pay(pay), shown_cd(cd, pay), False) for k, name, pay, cd, _ in avail] + \
-                [(k, name, shown_pay(pay), shown_cd(cd, pay), True) for k, name, pay, cd, _ in locked]
-        cap = "\n".join(lines[:-2] if len(lines) > 2 else lines)[:1000]
-        return await _send_photo(update.effective_message, lambda: jobs_card(items, row["job"]), cap, reply_markup=kb)
+        return await _send_photo(update.effective_message, lambda: jobs_card(items, cur), cap, reply_markup=kb)
     except Exception:
         pass
-    await life_send(update, context, "\n".join(lines), kb=kb)
-
+    await life_send(update, context, cap, kb=kb)
 
 
 def _work_gate(uid):
