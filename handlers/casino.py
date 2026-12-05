@@ -79,7 +79,7 @@ async def _play(bot, chat, uid, name, game, bet, arg):
         out = f"🎉 Выигрыш +{win - bet} (×{mult})" + (" ДЖЕКПОТ!" if mult >= 50 else "")
     txt = (f"{title} · {link(uid, name)}\n<b>{res}</b>\n{out} · ставка {bet}\n"
            f"💵 СлавБакс: {chips_of(uid)}")
-    info = dict(game=game, bet=bet, mult=mult, arg=arg)
+    info = dict(game=game, bet=bet, mult=mult, arg=arg, chips=chips_of(uid))
     if game == "slots":
         info["reels"] = reels
     elif game == "coin":
@@ -92,10 +92,23 @@ async def _play(bot, chat, uid, name, game, bet, arg):
 
 
 async def _gif(info):
-    """GIF под результат; None, если не вышло."""
+    """Анимация под результат (mp4 при наличии ffmpeg, иначе GIF); None, если не вышло."""
     from services import casino_gif as cg
+    from services import casino_render as cr
+    g, bet, mult = info["game"], info["bet"], info["mult"]
     try:
-        g, bet, mult = info["game"], info["bet"], info["mult"]
+        if g == "slots":
+            data, ext = await asyncio.to_thread(cr.slots_video, info["reels"], mult, bet, info.get("chips"))
+        elif g == "coin":
+            data, ext = await asyncio.to_thread(cg.coin_gif, info["side"], info["arg"], mult, bet), "gif"
+        else:
+            data, ext = await asyncio.to_thread(cr.roulette_video, info["num"], info["col"], info["kind"].replace("🎡 ", ""), mult, bet)
+        bio = io.BytesIO(data)
+        bio.name = f"casino.{ext}"
+        return bio
+    except Exception:
+        log.exception("casino render")
+    try:                                             # запасной вариант: старые простые GIF
         if g == "slots":
             data = await asyncio.to_thread(cg.slots_gif, info["reels"], mult, bet)
         elif g == "coin":

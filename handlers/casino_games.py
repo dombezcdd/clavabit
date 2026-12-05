@@ -14,7 +14,17 @@ from core.helpers import reply
 from core.logger import log
 from core.utils import disp, esc, link, touch
 from services.casino import MAX_BET, MIN_BET, WHEEL, chips_add, chips_of, color_of, REDS
-from services.casino_ui import bj_card, casino_title, crash_gif, hand_value, lobby_card, top_card
+from services.casino_ui import bj_card as _bj_card_old, casino_title, crash_gif, hand_value, lobby_card, top_card
+
+
+def bj_card(*args, **kw):
+    """Реалистичный стол (services/casino_render); при ошибке — прежняя простая картинка."""
+    try:
+        from services.casino_render import bj_table
+        return bj_table(*args, **kw)
+    except Exception:
+        log.exception("bj_table")
+        return _bj_card_old(*args, **kw)
 
 GOLD_OK, BAD = (150, 255, 180), (255, 150, 150)
 CROUPIER = {
