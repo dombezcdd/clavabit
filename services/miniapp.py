@@ -15,7 +15,10 @@ from database.db import db
 # код профессии для страницы (первые 3 символа sid); остальные профессии получат случайную игру
 JOB_CODES = {"курьер": "kur", "уборщик": "uby", "продавец": "pro", "официант": "off", "таксист": "tax",
              "программист": "prg", "врач": "vra", "пилот": "pil", "директор": "dir",
-             "адвокат": "adv", "рыбак": "ryb", "повар": "pov", "сварщик": "sva", "машинист": "mas", "стюардесса": "stu"}
+             "адвокат": "adv", "рыбак": "ryb", "повар": "pov", "сварщик": "sva", "машинист": "mas", "стюардесса": "stu",
+             "грузчик": "kur", "дизайнер": "prg", "стример": "dir", "инженер": "sva", "славикклуб": "off",
+             "бариста": "pov", "монтажёр": "prg", "тестировщик": "prg"}
+ALL_CODES = sorted(set(JOB_CODES.values()))
 SESSION_TTL = 30 * 60
 
 
@@ -29,7 +32,10 @@ def mini_link(bot_username, param):
 
 def mini_open(uid, chat_id, reply_to, job, task_created):
     """Создаёт сессию игры для текущего задания. -> sid"""
-    sid = JOB_CODES.get(job, "rnd") + secrets.token_hex(5)
+    import zlib
+    # неизвестная (своя) профессия получает одну и ту же игру каждый раз, а не случайную
+    code = JOB_CODES.get(job) or ALL_CODES[zlib.crc32(str(job).encode()) % len(ALL_CODES)]
+    sid = code + secrets.token_hex(5)
     db.execute("DELETE FROM mini_sessions WHERE created<?", (time.time() - 86400,))
     db.execute("INSERT INTO mini_sessions(sid,user_id,chat_id,reply_to,job,task_created,created) "
                "VALUES(?,?,?,?,?,?,?)", (sid, uid, chat_id, reply_to, job, task_created, time.time()))
