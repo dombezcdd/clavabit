@@ -17,7 +17,7 @@ from services.finance import SALARY_TAX, tax_rate
 from services.economy import coins_of, give_coins
 from services.virus import is_sick, sick_for_shift
 from services.xp import give_xp
-from services.jobs import CAREER, has_business, CAREER_BONUS, MAX_SHIFTS_DAY, shown_cd, PAY_GROW_CAP, PAY_GROW_MAX, job_cd_hours, shift_xp, DELIVER, JOBS, JOB_GIF, MATH_FLAVOR, FISH, PLACES_DOC, PLACES_SERVICE, PLACES_STATION, PLACES_TAXI, TASK_MIN, WORDS, _math_task, career_next, career_title, house_bonus_pct, job_missing, job_pay, open_task, shown_pay, tag_user
+from services.jobs import CAREER, has_business, CAREER_BONUS, MAX_SHIFTS_DAY, shown_cd, PAY_GROW_CAP, PAY_GROW_MAX, job_cd_hours, shift_xp, DELIVER, JOBS, JOB_GIF, MATH_FLAVOR, THEMED, FISH, PLACES_DOC, PLACES_SERVICE, PLACES_STATION, PLACES_TAXI, TASK_MIN, WORDS, _math_task, career_next, career_title, house_bonus_pct, job_missing, job_pay, open_task, shown_pay, tag_user
 from services.media import send_with_pic
 from services.miniapp import mini_enabled, mini_link, mini_open
 from services.relations import pair_of, spark_add
@@ -125,11 +125,17 @@ async def life_work(update, context):
             text = MATH_FLAVOR[job].format(q=q, n=n)
             hint = f"\n\nНапиши ответ числом. Время: {TASK_MIN} мин."
         else:
-            kind, answer = "word", random.choice(FISH if job == "рыбак" else WORDS)
-            text = (f"🧹 <b>Уборка.</b> Наведите порядок: напишите слово «{answer}»" if job == "уборщик"
-                    else f"🎪 <b>славикКлуб #{n}.</b> Вы приняты на смену без договора и пенсии. Для подтверждения напишите «{answer}»" if job == "славикклуб"
-                    else f"🎣 <b>Рыбалка #{n}.</b> Запишите улов в журнал: слово «{answer}»" if job == "рыбак"
-                    else f"🛠 <b>Рабочее задание.</b> Напишите слово «{answer}»")
+            kind = "word"
+            if job in THEMED:
+                tpl, words = THEMED[job]
+                answer = random.choice(words)
+                text = tpl.format(n=n, w=answer)
+            else:
+                answer = random.choice(FISH if job == "рыбак" else WORDS)
+                text = (f"🧹 <b>Уборка.</b> Наведите порядок: напишите слово «{answer}»" if job == "уборщик"
+                        else f"🎪 <b>славикКлуб #{n}.</b> Вы приняты на смену без договора и пенсии. Для подтверждения напишите «{answer}»" if job == "славикклуб"
+                        else f"🎣 <b>Рыбалка #{n}.</b> Запишите улов в журнал: слово «{answer}»" if job == "рыбак"
+                        else f"🛠 <b>Рабочее задание.</b> Напишите слово «{answer}»")
             hint = f"\n\nВремя: {TASK_MIN} мин."
     created = time.time()
     db.execute("INSERT OR REPLACE INTO job_tasks(user_id,job,kind,answer,target_id,created,expires) "
