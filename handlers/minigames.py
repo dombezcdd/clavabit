@@ -12,7 +12,7 @@ from core.antispam import cooldown
 from core.helpers import group_only, reply
 from core.logger import log
 from core.ranks import rank_of
-from core.utils import disp, link
+from core.utils import disp, esc, link
 from database.db import db
 from services.clans import PTS_WIN, war_add
 from handlers.duel import played, send_challenge
@@ -366,7 +366,7 @@ async def games_text(update, context, clean, text):
             await reply(update, "Пока никто не выигрывал. Начни: «мини игры» 🎮")
         else:
             await reply(update, "🏆 <b>Топ игроков</b>\n" + "\n".join(
-                f"{i}. {link(r['user_id'], r['name'] or str(r['user_id']))}: {r['wins']}" for i, r in enumerate(rows, 1)))
+                f"{i}. <b>{esc(r['name'] or str(r['user_id']))}</b>: {r['wins']}" for i, r in enumerate(rows, 1)))
         return True
     if clean in GAME_STOP_WORDS:
         if not g:

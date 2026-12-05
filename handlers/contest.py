@@ -82,7 +82,7 @@ async def contest_tick(bot):
     elif state_get("contest_mid") != "1" and time.time() > start + (end - start) / 2:
         state_set("contest_mid", "1")
         top = C.scores()[:5]
-        lines = [f"{i}. {link(u, esc(C.clean_name(n)))}: {sc}" for i, (u, n, sc, e, m) in enumerate(top, 1)]
+        lines = [f"{i}. <b>{esc(C.clean_name(n))}</b>: {sc}" for i, (u, n, sc, e, m) in enumerate(top, 1)]
         await bot.send_message(CHAT_ID, "⏳ <b>Конкурс: половина пути</b>\nДо итога " + _fmt_left(end) + "\n" +
                                ("\n".join(lines) if lines else "Пока никто не набрал очков, самое время начать!") +
                                "\n\nДогнать можно, особенно если работаешь и общаешься 😉\nУчаствуют только те, кто нажал «✅ Участвую»",
@@ -219,7 +219,7 @@ async def handle_contest_text(update, context, low):
     end = float(state_get("contest_end"))
     sc = C.scores()
     mine = next(((i, r) for i, r in enumerate(sc, 1) if r[0] == me.id), None)
-    lines = [f"{i}. {link(u, esc(C.clean_name(n)))}: {s}" for i, (u, n, s, e, m) in enumerate(sc[:10], 1)]
+    lines = [f"{i}. <b>{esc(C.clean_name(n))}</b>: {s}" for i, (u, n, s, e, m) in enumerate(sc[:10], 1)]
     txt = (f"🏆 <b>Конкурс</b>: до итога {_fmt_left(end)}\nОчки = заработанные славКоины + 2 за сообщение.\n\n" +
            ("\n".join(lines) if lines else "Пока никто не набрал очков") +
            (f"\n\nТы: {mine[0]} место, {mine[1][2]} очков" if mine else

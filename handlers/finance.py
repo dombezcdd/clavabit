@@ -449,7 +449,7 @@ async def _top(update):
         return True
     lines = ["🏆 <b>Топ инвесторов</b> (прибыль от продаж)"]
     for i, r in enumerate(rows, 1):
-        lines.append(f"{i}. {link(r['user_id'], r['name'] or '?')} — {'+' if r['profit'] >= 0 else ''}{r['profit']} {COIN}")
+        lines.append(f"{i}. <b>{esc(r['name'] or '?')}</b> — {'+' if r['profit'] >= 0 else ''}{r['profit']} {COIN}")
     await reply(update, "\n".join(lines))
     return True
 
