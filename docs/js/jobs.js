@@ -15,7 +15,7 @@ const JOBS = {
 /* ===== общий движок «быстрых раундов» ===== */
 function rounds(list, perRoundSec, done, opts) {
   opts = opts || {};
-  let i = 0, total = 0, t0 = 0, raf = 0, lock = false;
+  let i = 0, total = 0, t0 = 0, raf = 0, lock = false, streak = 0;
   const box = el("div", "q"); stage.appendChild(box);
   function show() {
     if (i >= list.length) { cancelAnimationFrame(raf); return done(Math.round(total / list.length)); }
@@ -29,7 +29,7 @@ function rounds(list, perRoundSec, done, opts) {
       op.node = b; o.appendChild(b);
     });
     box.append(p, o);
-    t0 = performance.now(); hint.textContent = "Раунд " + (i + 1) + " из " + list.length;
+    t0 = performance.now(); hint.textContent = "Раунд " + (i + 1) + " из " + list.length + (streak > 1 ? "  ·  🔥 серия " + streak : "");
     cancelAnimationFrame(raf); tick();
   }
   function tick() {
@@ -44,7 +44,7 @@ function rounds(list, perRoundSec, done, opts) {
     let pts = 0;
     if (op && op.ok) { pts = 60 + 40 * (left / perRoundSec); btn.classList.add("ok"); haptic("success"); fx("ok"); }
     else { if (btn) btn.classList.add("bad"); haptic("error"); fx("bad"); list[i].options.forEach(x => { if (x.ok && x.node) x.node.classList.add("ok"); }); }
-    total += pts; pill.textContent = Math.round(total / list.length);
+    total += pts; pill.textContent = Math.round(total / list.length); streak = (op && op.ok) ? streak + 1 : 0;
     const rr = list[i], good = !!(op && op.ok);
     const bl = document.getElementById("blank");
     if (bl && rr.fill) { bl.textContent = rr.fill; bl.classList.add(good ? "ok" : "bad"); }
@@ -252,7 +252,7 @@ function taxi() {
 /* ===== пилот ===== */
 function pilot() {
   arcade(40, A => {
-    const { ctx } = A; let y = A.H * 0.5, vy = 0, passed = 0, gates = [], spawn = 0.6, time = 0;
+    const { ctx } = A; let y = A.H * 0.5, vy = 0, passed = 0, gates = [], spawn = 0.6, time = 0, pops = [];
     const flap = () => { vy = -330; };
     const keys = e => { if (e.key === " " || e.key === "ArrowUp") { e.preventDefault(); flap(); } };
     window.addEventListener("keydown", keys);
@@ -263,15 +263,26 @@ function pilot() {
       time = t; spawn -= dt; vy += 900 * dt; y += vy * dt;
       if (spawn <= 0) { spawn = 1.7; const gap = Math.max(150, A.H * 0.32); gates.push({ x: A.W + 30, top: rnd(40, A.H - gap - 40), gap, done: false }); }
       const px = A.W * 0.28, sp = 175 + t * 1.5;
-      const g = ctx.createLinearGradient(0, 0, 0, A.H); g.addColorStop(0, "#5aa7ff"); g.addColorStop(1, "#bfe3ff"); ctx.fillStyle = g; ctx.fillRect(0, 0, A.W, A.H);
-      ctx.fillStyle = "#ffffff80"; for (let i = 0; i < 5; i++) { const cx = ((i * 190 - t * 40) % (A.W + 200) + A.W + 200) % (A.W + 200) - 100; ctx.beginPath(); ctx.arc(cx, 60 + i * 55, 30, 0, 7); ctx.arc(cx + 30, 70 + i * 55, 24, 0, 7); ctx.fill(); }
+      const g = ctx.createLinearGradient(0, 0, 0, A.H); g.addColorStop(0, "#1a1163"); g.addColorStop(0.4, "#5b2fc9"); g.addColorStop(0.75, "#e0549f"); g.addColorStop(1, "#ffb176"); ctx.fillStyle = g; ctx.fillRect(0, 0, A.W, A.H);
+      const sg = ctx.createRadialGradient(A.W * 0.5, A.H * 0.95, 0, A.W * 0.5, A.H * 0.95, A.H * 0.6); sg.addColorStop(0, "rgba(255,243,194,.95)"); sg.addColorStop(0.3, "rgba(255,211,122,.55)"); sg.addColorStop(1, "rgba(255,154,106,0)"); ctx.fillStyle = sg; ctx.fillRect(0, 0, A.W, A.H);
+      ctx.fillStyle = "#fff"; for (let i = 0; i < 14; i++) { ctx.globalAlpha = 0.25 + 0.5 * Math.abs(Math.sin(t * 1.3 + i)); ctx.fillRect((i * 83) % A.W, (i * 47) % (A.H * 0.5), 2, 2); } ctx.globalAlpha = 1;
+      ctx.fillStyle = "rgba(255,255,255,.16)"; for (let i = 0; i < 5; i++) { const cx = ((i * 190 - t * 40) % (A.W + 200) + A.W + 200) % (A.W + 200) - 100; ctx.beginPath(); ctx.ellipse(cx, 80 + i * 70, 64, 18, 0, 0, 7); ctx.fill(); }
       let crash = y < 10 || y > A.H - 10;
-      gates.forEach(gt => { gt.x -= sp * dt; ctx.fillStyle = "#6b7a99"; ctx.fillRect(gt.x, 0, 54, gt.top); ctx.fillRect(gt.x, gt.top + gt.gap, 54, A.H);
-        ctx.fillStyle = "#8d9bb8"; ctx.fillRect(gt.x - 4, gt.top - 14, 62, 14); ctx.fillRect(gt.x - 4, gt.top + gt.gap, 62, 14);
+      const tower = (x, y0, h) => { const tg = ctx.createLinearGradient(x, 0, x + 54, 0); tg.addColorStop(0, "rgba(255,255,255,.34)"); tg.addColorStop(0.5, "rgba(255,255,255,.1)"); tg.addColorStop(1, "rgba(255,255,255,.26)");
+        ctx.fillStyle = tg; ctx.strokeStyle = "rgba(255,255,255,.6)"; ctx.lineWidth = 1.5; ctx.shadowColor = "rgba(150,120,255,.6)"; ctx.shadowBlur = 22; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y0, 54, h, 10) : ctx.rect(x, y0, 54, h); ctx.fill(); ctx.stroke(); ctx.shadowBlur = 0;
+        ctx.fillStyle = "rgba(255,236,170,.5)"; for (let wy = y0 + 10; wy < y0 + h - 8; wy += 18) ctx.fillRect(x + 10, wy, 34, 6); };
+      gates.forEach(gt => { gt.x -= sp * dt; tower(gt.x, -10, gt.top + 10); tower(gt.x, gt.top + gt.gap, A.H);
         if (px + 16 > gt.x && px - 16 < gt.x + 54 && (y - 12 < gt.top || y + 12 > gt.top + gt.gap)) crash = true;
-        if (!gt.done && gt.x + 54 < px - 16) { gt.done = true; passed++; haptic("success"); } });
+        if (!gt.done && gt.x + 54 < px - 16) { gt.done = true; passed++; haptic("success"); fx("ok"); pops.push({ y: y, life: 1 }); } });
       gates = gates.filter(gt => gt.x > -80);
-      ctx.save(); ctx.translate(px, y); ctx.rotate(clamp(vy / 700, -0.5, 0.7)); ctx.font = "40px serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("✈️", 0, 0); ctx.restore();
+      ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.lineWidth = 3; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(px - 70, y + 6); ctx.lineTo(px - 24, y + 2); ctx.stroke(); ctx.lineWidth = 2; ctx.globalAlpha = .4; ctx.beginPath(); ctx.moveTo(px - 54, y + 16); ctx.lineTo(px - 26, y + 10); ctx.stroke(); ctx.globalAlpha = 1;
+      ctx.save(); ctx.translate(px, y); ctx.rotate(clamp(vy / 700, -0.5, 0.7)); ctx.shadowColor = "rgba(0,0,0,.4)"; ctx.shadowBlur = 14; ctx.shadowOffsetY = 8;
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.moveTo(-26, 2); ctx.lineTo(24, -4); ctx.quadraticCurveTo(34, -2, 34, 2); ctx.quadraticCurveTo(34, 6, 24, 7); ctx.lineTo(-26, 5); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(-20, -22); ctx.lineTo(-10, -22); ctx.lineTo(10, -3); ctx.fill(); ctx.fillStyle = "#dfe4ff"; ctx.beginPath(); ctx.moveTo(-6, 7); ctx.lineTo(-20, 28); ctx.lineTo(-10, 28); ctx.lineTo(10, 8); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.moveTo(-26, 2); ctx.lineTo(-32, -10); ctx.lineTo(-22, -10); ctx.lineTo(-17, 1); ctx.fill(); ctx.shadowBlur = 0; ctx.shadowOffsetY = 0; ctx.fillStyle = "#6b5cff"; ctx.beginPath(); ctx.ellipse(21, 0, 7, 3.5, 0, 0, 7); ctx.fill(); ctx.restore();
+      ctx.textAlign = "left"; ctx.fillStyle = "#fff"; ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = 20; ctx.font = "900 64px Inter,system-ui"; ctx.textBaseline = "alphabetic"; ctx.fillText(String(passed), 18, 78); ctx.shadowBlur = 0;
+      ctx.font = "800 12px Inter,system-ui"; ctx.fillStyle = "rgba(255,255,255,.75)"; ctx.fillText("БАШЕН ПРОЙДЕНО · ЦЕЛЬ 10", 20, 100);
+      pops = pops.filter(p => p.life > 0); pops.forEach(p => { p.life -= dt * 1.6; ctx.globalAlpha = clamp(p.life, 0, 1); ctx.fillStyle = "#fff"; ctx.font = "900 22px Inter,system-ui"; ctx.fillText("+1 ✦", px + 20, p.y - 30 - (1 - p.life) * 30); ctx.globalAlpha = 1; });
       pill.textContent = Math.round(score());
       if (crash) { haptic("error"); A.end(score()); } else if (passed >= 10) A.end(100);
     } };

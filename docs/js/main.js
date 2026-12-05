@@ -1,7 +1,7 @@
 "use strict";
 /* Точка входа: смена профессии (ссылка из чата) или игровой хаб */
 function hub() {
-  reset(); showBar(false); setBack(null); setTitle("🕹 Игры", "Выбирай и играй");
+  reset(); setAccent(""); showBar(false); setBack(null); setTitle("🕹 Игры", "Выбирай и играй");
   pill.textContent = ""; pill.style.visibility = "hidden";
   const m = el("div", "menu");
   const add = (ic, title, sub, fn) => { const b = el("button", "card", "<div class='ic'>" + ic + "</div><div><b>" + title + "</b><span>" + sub + "</span></div>"); b.onclick = fn; m.appendChild(b); };
@@ -14,7 +14,7 @@ function hub() {
 }
 function openGame(fn) { pill.style.visibility = "visible"; pill.textContent = "0"; setBack(hub); fn(); }
 function jobMenu() {
-  reset(); showBar(false); setBack(hub); setTitle("💼 Профессии", "Тренировка без награды");
+  reset(); setAccent(""); showBar(false); setBack(hub); setTitle("💼 Профессии", "Тренировка без награды");
   const m = el("div", "menu");
   Object.keys(JOBS).forEach(k => {
     const j = JOBS[k]; const b = el("button", "card", "<div class='ic'>" + j[0].split(" ")[0] + "</div><div><b>" + j[0].split(" ").slice(1).join(" ") + "</b><span>" + j[1] + "</span></div>");

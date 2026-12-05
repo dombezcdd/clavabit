@@ -4,7 +4,7 @@
 const BOT = new URLSearchParams(location.search).get("bot") || "clavekGift_bot";   // имя бота без @
 const FAST = Number(new URLSearchParams(location.search).get("fast")) || 1;         // только для тестов
 const tg = window.Telegram && window.Telegram.WebApp;
-if (tg) { try { tg.ready(); tg.expand(); tg.disableVerticalSwipes && tg.disableVerticalSwipes(); tg.setHeaderColor && tg.setHeaderColor("#1b1530"); tg.setBackgroundColor && tg.setBackgroundColor("#1b1530"); } catch (e) {} }
+if (tg) { try { tg.ready(); tg.expand(); tg.disableVerticalSwipes && tg.disableVerticalSwipes(); tg.setHeaderColor && tg.setHeaderColor("#07060d"); tg.setBackgroundColor && tg.setBackgroundColor("#07060d"); } catch (e) {} }
 const q = new URLSearchParams(location.search);
 function startParam() {   // параметр запуска: из Telegram, из tgWebAppStartParam или из tgWebAppData (на некоторых клиентах start_param теряется)
   try {
