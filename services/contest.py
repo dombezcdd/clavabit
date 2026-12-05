@@ -73,10 +73,33 @@ def _is_owner(uid):
     return str(uid) == str(oid)
 
 
+def _baseline(uid, cid):
+    """Очки считаются с этого момента: фиксируем текущее число сообщений и обнуляем заработок."""
+    row = db.execute("SELECT total FROM users WHERE user_id=?", (uid,)).fetchone()
+    db.execute("INSERT OR REPLACE INTO contest_snap(cid, user_id, total) VALUES(?,?,?)", (cid, uid, (row["total"] or 0) if row else 0))
+    db.execute("DELETE FROM contest_earn WHERE cid=? AND user_id=?", (cid, uid))
+    db.execute("DELETE FROM contest_adj WHERE cid=? AND user_id=?", (cid, uid))
+
+
 def join(uid, cid=None):
+    """Участие: сообщения и заработок до нажатия кнопки не засчитываются, у всех счёт идёт с момента вступления."""
     _init()
-    db.execute("INSERT OR IGNORE INTO contest_join(cid, user_id, ts) VALUES(?,?,?)", (cid or _cid(), uid, time.time()))
+    cid = cid or _cid()
+    cur = db.execute("INSERT OR IGNORE INTO contest_join(cid, user_id, ts) VALUES(?,?,?)", (cid, uid, time.time()))
+    if cur.rowcount:
+        _baseline(uid, cid)
     db.commit()
+
+
+def rebase_all(cid=None):
+    """Владелец: пересчитать у всех участников очки с нуля (с текущего момента)."""
+    _init()
+    cid = cid or _cid()
+    ids = [r["user_id"] for r in db.execute("SELECT user_id FROM contest_join WHERE cid=?", (cid,)).fetchall()]
+    for uid in ids:
+        _baseline(uid, cid)
+    db.commit()
+    return len(ids)
 
 
 def leave(uid, cid=None):

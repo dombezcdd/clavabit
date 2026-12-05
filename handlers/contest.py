@@ -52,7 +52,7 @@ async def on_contest_btn(update, context):
         return await q.answer("Владелец в конкурсе не участвует", show_alert=True)
     if act == "join":
         C.join(me.id)
-        return await q.answer(f"Ты участвуешь! Если победишь: монеты обнулятся, доход −{C.PENALTY_PCT}% на {C.PENALTY_D} дня, "
+        return await q.answer(f"Ты участвуешь! Очки идут с этого момента. Если победишь: монеты обнулятся, доход −{C.PENALTY_PCT}% на {C.PENALTY_D} дня, "
                               "но получишь приз 🎁. Выйти можно кнопкой или «конкурс выйти»", show_alert=True)
     C.leave(me.id)
     await q.answer("Ты не участвуешь в этом конкурсе", show_alert=True)
@@ -181,6 +181,13 @@ async def handle_contest_text(update, context, low):
     m = re.match(r"^(минус|обнулить|вернуть)\s*(?:@(\w+))?\s*(\d+%?)?\s*(.*)$", arg, re.S)
     if m and is_owner(me):
         return await _adjust(update, m)
+    if arg in ("с нуля", "пересчитать", "обнулить всех") and is_owner(me):
+        if not C.active():
+            await reply(update, "Сейчас набор на конкурс не идёт.")
+            return True
+        n = C.rebase_all()
+        await reply(update, f"♻️ Очки {n} участников пересчитаны с нуля: считаются сообщения и заработок с этого момента.")
+        return True
     if arg == "вкл" or arg == "выкл":
         state_set("contest_on", "1" if arg == "вкл" else "0")
         await reply(update, "✅ Конкурс " + ("включён" if arg == "вкл" else "выключен"))
@@ -203,7 +210,7 @@ async def handle_contest_text(update, context, low):
             await reply(update, "Владелец в конкурсе не участвует.")
         else:
             C.join(me.id)
-            await reply(update, f"✅ Ты участвуешь. Если победишь: монеты обнулятся, доход −{C.PENALTY_PCT}% на {C.PENALTY_D} дня, "
+            await reply(update, f"✅ Ты участвуешь, очки идут с этого момента. Если победишь: монеты обнулятся, доход −{C.PENALTY_PCT}% на {C.PENALTY_D} дня, "
                                 "но получишь приз 🎁. Выйти: «конкурс выйти»")
         return True
     if not C.active():
