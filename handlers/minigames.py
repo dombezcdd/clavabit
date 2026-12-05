@@ -219,8 +219,41 @@ async def game_win(update, uid, name, extra="", bot=None, g=None):
         await game_end(bot, g)
 
 
+def _day_runs(uid, day):
+    from database.db import db
+    db.execute("CREATE TABLE IF NOT EXISTS game_runs(user_id INTEGER, day TEXT, n INTEGER, PRIMARY KEY(user_id, day))")
+    r = db.execute("SELECT n FROM game_runs WHERE user_id=? AND day=?", (uid, day)).fetchone()
+    return r["n"] if r else 0
+
+
+def _day_runs_add(uid, day):
+    from database.db import db
+    db.execute("INSERT INTO game_runs(user_id,day,n) VALUES(?,?,1) "
+               "ON CONFLICT(user_id,day) DO UPDATE SET n=n+1", (uid, day))
+    db.execute("DELETE FROM game_runs WHERE day<>?", (day,))
+    db.commit()
+
+
+def game_day_limit():
+    from database.state import state_get
+    try:
+        return max(0, int(state_get("game_day_limit") or 5))
+    except ValueError:
+        return 5
+
+
+def _is_owner_id(uid):
+    from handlers.nickpromo import is_owner_id
+    return is_owner_id(uid)
+
+
 def game_launch(chat_id, uid, kind):
     """Запускает игру. -> (ok, текст)"""
+    from core.utils import today
+    lim = game_day_limit()
+    day = today()
+    if lim and not _is_owner_id(uid) and _day_runs(uid, day) >= lim:
+        return False, f"Лимит игр на сегодня: {lim} запусков на человека. Приходи завтра 🙂"
     g = GAMES.get(chat_id)
     if g and time.time() > g["until"]:
         GAMES.pop(chat_id, None)
@@ -231,6 +264,7 @@ def game_launch(chat_id, uid, kind):
     if wait > 0:
         return False, f"Игры можно запускать раз в {GAME_COOLDOWN} сек. Подожди ещё {int(wait) + 1} сек."
     GAME_LAST[chat_id] = time.time()
+    _day_runs_add(uid, day)
     g = {"kind": kind, "starter": uid, "until": time.time() + GAME_SEC}
     if kind == "number":
         g["n"] = random.randint(1, 100)
@@ -308,6 +342,17 @@ async def games_text(update, context, clean, text):
         await game_end(context.bot, g)
         g = None
         await reply(update, "⌛ Время игры вышло, никто не справился.")
+    if clean.startswith("лимит игр"):
+        from handlers.nickpromo import is_owner_id
+        if not is_owner_id(me.id):
+            return True
+        arg = clean.split()[-1]
+        if arg.isdigit():
+            from database.state import state_set
+            state_set("game_day_limit", arg)
+        lim = game_day_limit()
+        await reply(update, f"🎮 Лимит запусков мини-игр: {lim if lim else 'без лимита'} на человека в сутки. «лимит игр N» (0 = без лимита)")
+        return True
     if clean in GAME_LIST_WORDS:
         await reply(update, "🎮 <b>Мини-игры</b> для всех участников\n"
                             "Нажми кнопку или напиши: «угадай число», «анаграмма», «кто быстрее», «виселица», «быстрый счёт», «угадай эмодзи».\n"

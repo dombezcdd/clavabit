@@ -11,7 +11,7 @@ from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup
 from config import ALLOWED, HTML
 from core.helpers import reply
 from core.logger import log
-from core.utils import disp, link, today, touch
+from core.utils import disp, esc, link, today, touch
 from services.casino import (COIN_P, COOLDOWN, DAILY_BONUS, MAX_BET, MIN_BET, SLOT_PAY, chips_add, chips_of, claim_bonus,
                              flip, roulette, spin_slots, top_chips)
 
@@ -77,7 +77,7 @@ async def _play(bot, chat, uid, name, game, bet, arg):
         out = "↩️ Ставка вернулась"
     else:
         out = f"🎉 Выигрыш +{win - bet} (×{mult})" + (" ДЖЕКПОТ!" if mult >= 50 else "")
-    txt = (f"{title} · {link(uid, name)}\n<b>{res}</b>\n{out} · ставка {bet}\n"
+    txt = (f"{title} · <b>{esc(name)}</b>\n<b>{res}</b>\n{out} · ставка {bet}\n"
            f"💵 СлавБакс: {chips_of(uid)}")
     info = dict(game=game, bet=bet, mult=mult, arg=arg)
     if game == "slots":

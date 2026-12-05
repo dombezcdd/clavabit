@@ -18,7 +18,7 @@ async def cmd_balance(update, context):
     u = target_user(update) or update.effective_user
     touch(u)
     r = urow(u.id)
-    cap = (f"💰 Баланс {link(u.id, r['name'])}: <b>{r['coins'] or 0}</b> {COIN}\n"
+    cap = (f"💰 Баланс <b>{esc(r['name'])}</b>: <b>{r['coins'] or 0}</b> {COIN}\n"
            f"Дают за общение и за работу («найти работу»). Потратить: «магазин»")
     try:
         import asyncio
@@ -45,7 +45,7 @@ async def cmd_topcoins(update, context):
     medals = ["🥇", "🥈", "🥉"]
     lines = [f"{COIN} <b>Топ по славКоинам</b>"]
     for i, r in enumerate(rows):
-        lines.append(f"{medals[i] if i < 3 else str(i + 1) + '.'} {link(r['user_id'], r['name'])} — {r['coins']}")
+        lines.append(f"{medals[i] if i < 3 else str(i + 1) + '.'} <b>{esc(r['name'])}</b> — {r['coins']}")
     await reply(update, "\n".join(lines))
 
 
@@ -62,7 +62,7 @@ async def cmd_duels(update, context):
     if top:
         lines.append("\n🏆 <b>Лучшие дуэлянты</b>")
         for i, t in enumerate(top, 1):
-            lines.append(f"{i}. {link(t['user_id'], t['name'])} — {t['duel_w']} поб. / {t['duel_l']} пор.")
+            lines.append(f"{i}. <b>{esc(t['name'])}</b> — {t['duel_w']} поб. / {t['duel_l']} пор.")
     else:
         lines.append("Дуэлей ещё не было. Ответь «дуэль» на сообщение соперника")
     await reply(update, "\n".join(lines))
