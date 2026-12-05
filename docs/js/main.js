@@ -1,16 +1,30 @@
 "use strict";
 /* Точка входа: смена профессии (ссылка из чата) или игровой хаб */
 function hub() {
-  reset(); setAccent(""); showBar(false); setBack(null); setTitle("🕹 Игры", "Выбирай и играй");
+  reset(); setAccent(""); showBar(false); setBack(null);
+  let nm = ""; try { nm = tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.first_name || ""; } catch (e) {}
+  setTitle("Игры", nm ? "Привет, " + nm : "Выбирай и играй");
   pill.textContent = ""; pill.style.visibility = "hidden";
-  const m = el("div", "menu");
+  const h = el("div", "hub");
+  const sec = (t, link, fn) => { const d = el("div", "sec", "<span>" + t + "</span>"); if (link) { const b = el("button", "", link); b.onclick = fn; d.appendChild(b); } h.appendChild(d); };
+  sec("Профессии", "все " + Object.keys(JOBS).length + " →", jobMenu);
+  const car = el("div", "car");
+  Object.keys(JOBS).forEach(k => {
+    const j = JOBS[k], a = ACCENTS[k] || ["#6c4bff", "#22d3ee", "#e0449b"];
+    const b = el("button", "jc", "<div class='ic'>" + j[0].split(" ")[0] + "</div><b>" + j[0].split(" ").slice(1).join(" ") + "</b><small>" + j[1] + "</small>");
+    b.style.setProperty("--c1", a[0]); b.style.setProperty("--c2", a[2]);
+    b.onclick = () => { pill.style.visibility = "visible"; setBack(hub); runJob(k, true); };
+    car.appendChild(b);
+  });
+  h.appendChild(car);
+  sec("Игры");
+  const m = el("div", "menu"); m.style.height = "auto"; m.style.overflow = "visible";
   const add = (ic, title, sub, fn) => { const b = el("button", "card", "<div class='ic'>" + ic + "</div><div><b>" + title + "</b><span>" + sub + "</span></div>"); b.onclick = fn; m.appendChild(b); };
   add("🎩", "Монополия", "Против 1–3 ботов. С друзьями в чате: команда /monopoly", () => openGame(startMonopoly));
   add("🔢", "2048", "Двигай плитки и собери 2048", () => openGame(start2048));
   add("💣", "Сапёр", "Найди все мины на поле 9×9", () => openGame(startMines));
   add("🐍", "Змейка", "Свайпы по экрану, не врежься", () => openGame(startSnake));
-  add("💼", "Тренировка профессий", "Мини-игры смен: курьер, врач, пилот…", jobMenu);
-  stage.appendChild(m);
+  h.appendChild(m); stage.appendChild(h);
 }
 function openGame(fn) { pill.style.visibility = "visible"; pill.textContent = "0"; setBack(hub); fn(); }
 function jobMenu() {
