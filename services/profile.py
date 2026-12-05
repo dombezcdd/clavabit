@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Профиль пользователя и расчёт его показателей."""
 
+import time
 from datetime import timedelta
 
 from config import CHAT_ID, FMT
@@ -129,6 +130,47 @@ def _cats(uid):
         return 0
 
 
+def _bento(uid, row, name, sub, lvl, pct, left, st, days, job_text, cl, pr, vip, av):
+    """Карточка профиля «Bento · лёд»: собираем данные для плиток."""
+    from datetime import timedelta
+
+    from services.economy import coins_of
+    from services.jobs import JOBS, career_title
+    from services.profile_bento import _clean, profile_card_bento
+    from services.relations import is_married, partner_of, uname
+
+    def cnt(i):
+        day = (now() - timedelta(days=i)).strftime(FMT)
+        r = db.execute("SELECT COALESCE(SUM(cnt),0) c FROM daily WHERE user_id=? AND day=?", (uid, day)).fetchone()
+        return r["c"] or 0
+
+    act = [cnt(i) for i in range(13, -1, -1)]
+    week = [c > 0 for c in act[-7:]]
+    job = None
+    if row["job"] in JOBS:
+        sh = row["job_shifts"] or 0
+        job = (JOBS[row["job"]][0], career_title(sh).lower(), sh)
+    clan = None
+    if cl:
+        n = db.execute("SELECT COUNT(*) c FROM users WHERE clan_id=?", (cl["id"],)).fetchone()["c"]
+        clan = (cl["name"], n)
+    love = None
+    if pr:
+        dd = int((time.time() - (pr["since"] or time.time())) // 86400)
+        love = ("в браке" if is_married(pr) else "пара", uname(partner_of(pr, uid)), dd)
+    best = None
+    try:
+        best = db.execute("SELECT best FROM casino WHERE user_id=?", (uid,)).fetchone()
+        best = best["best"] if best else None
+    except Exception:
+        best = None
+    return profile_card_bento(dict(
+        uid=uid, name=_clean(name) or "Игрок", sub=_clean(sub) or "участник", level=lvl, xp_pct=pct,
+        xp_next=(f"до {lvl + 1} ур." if lvl < 100 else "макс. уровень"), coins=coins_of(uid), chips=_chips(uid),
+        chips_best=best, streak=st, week=week, activity=act, job=job, clan=clan, love=love,
+        cats=_cats(uid), rep=row["rep"], days=days, vip=vip), av)
+
+
 async def profile_view(bot, row):
     """-> (карточка BytesIO или None, подпись HTML)"""
     import asyncio
@@ -187,9 +229,16 @@ async def profile_view(bot, row):
         except Exception:
             av = None
         from services.vip import is_vip
-        card = profile_card(dict(vip=is_vip(uid), uid=uid, name=name, sub=sub or "участник", level=lvl, title=title_of(lvl), xp_pct=pct,
-                                 xp_left=left, tiles=[("славКоин", coins_of(uid)), ("славБакс", _chips(uid)), ("Репутация", row["rep"]),
-                                                      ("Серия дней", st), ("В чате", f"{days} дн."), ("Котят", _cats(uid))], foot=foot), av)
+        vip = is_vip(uid)
+        card = None
+        try:
+            card = _bento(uid, row, name, sub, lvl, pct, left, st, days, job, cl, pr, vip, av)
+        except Exception:
+            log.exception("profile_bento")
+        if card is None:
+            card = profile_card(dict(vip=vip, uid=uid, name=name, sub=sub or "участник", level=lvl, title=title_of(lvl), xp_pct=pct,
+                                     xp_left=left, tiles=[("славКоин", coins_of(uid)), ("славБакс", _chips(uid)), ("Репутация", row["rep"]),
+                                                          ("Серия дней", st), ("В чате", f"{days} дн."), ("Котят", _cats(uid))], foot=foot), av)
     except Exception:
         log.exception("profile_card")
     return card, await build_profile(bot, row)
