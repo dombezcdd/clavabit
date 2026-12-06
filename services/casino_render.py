@@ -437,7 +437,8 @@ def _hand_value(cards):
 
 
 def _clean_name(s, n=14):
-    return "".join(ch for ch in (s or "") if ord(ch) < 0x2E80 and ch.isprintable())[:n].strip() or "Игрок"
+    ok = lambda ch: ord(ch) < 0x2190 and ch.isprintable() and not (0x2000 <= ord(ch) <= 0x200F)
+    return "".join(ch for ch in (s or "") if ok(ch))[:n].strip() or "Игрок"
 
 
 def _chip_stacks(bet):
@@ -509,4 +510,320 @@ def bj_table(player, dealer, hide, bet, status=None, col=(255, 255, 255), name="
     fr.convert("RGB").save(out, "JPEG", quality=90, optimize=True)
     out.seek(0)
     out.name = "bj.jpg"
+    return out
+
+
+# ---------------------------------------------------------------- общие мелочи
+def _gtext(canvas, xy, text, font, c1, c2, anchor="ls"):
+    """текст с вертикальным градиентом на RGBA-холсте"""
+    from PIL import Image, ImageDraw, ImageOps
+    m = Image.new("L", canvas.size, 0)
+    ImageDraw.Draw(m).text(xy, text, font=font, fill=255, anchor=anchor)
+    bb = m.getbbox()
+    if not bb:
+        return
+    g = Image.linear_gradient("L").resize((bb[2] - bb[0], bb[3] - bb[1]))
+    col = ImageOps.colorize(g, c1, c2).convert("RGBA")
+    lay = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+    lay.paste(col, (bb[0], bb[1]))
+    lay.putalpha(m)
+    canvas.alpha_composite(lay)
+
+
+def _glow_text(canvas, xy, text, font, color, anchor="mm", blur=7, boost=1.0):
+    from PIL import Image, ImageDraw, ImageFilter
+    lay = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+    ImageDraw.Draw(lay).text(xy, text, font=font, fill=tuple(color) + (255,), anchor=anchor)
+    g = lay.filter(ImageFilter.GaussianBlur(blur))
+    if boost != 1.0:
+        g.putalpha(g.getchannel("A").point(lambda v: min(255, int(v * boost))))
+    canvas.alpha_composite(g)
+    canvas.alpha_composite(lay)
+
+
+def _shadow(canvas, box, alpha=120, blur=8, offset=(0, 0)):
+    from PIL import Image, ImageDraw, ImageFilter
+    pad = blur * 3
+    x0, y0, x1, y1 = [int(v) for v in box]
+    w, h = x1 - x0 + 2 * pad, y1 - y0 + 2 * pad
+    lay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    ImageDraw.Draw(lay).ellipse((pad, pad, w - pad, h - pad), fill=(0, 0, 0, alpha))
+    canvas.alpha_composite(lay.filter(ImageFilter.GaussianBlur(blur)), (x0 - pad + offset[0], y0 - pad + offset[1]))
+
+
+# ---------------------------------------------------------------- монетка
+def coin_video(side, bet_side, mult, bet, fps=25):
+    """side — выпавшая сторона ('орёл'|'решка')"""
+    from PIL import Image, ImageChops, ImageDraw
+    bg = _img("coin_bg.png")
+    heads, tails, edge = _img("coin_heads.png"), _img("coin_tails.png"), _img("coin_edge.png")
+    D = 150
+    sprites = {k: v.resize((D, D), Image.LANCZOS) for k, v in (("h", heads), ("t", tails), ("e", edge))}
+    W, H = bg.size
+    cx, ground, apex = W // 2, 300, 128
+    n_turn = 6 * math.pi
+    a_total = n_turn if side == "орёл" else n_turn + math.pi
+    T_air, T_b, t_end = 1.6, .55, 4.6
+    frames = []
+    for f in range(int(t_end * fps)):
+        t = f / fps
+        fr = bg.copy()
+        if t < T_air:
+            u = t / T_air
+            y = ground - (ground - apex) * 4 * u * (1 - u)
+            ang = a_total * (1 - (1 - u) ** 2)
+            hgt = 4 * u * (1 - u)
+            squash = 1.0
+        else:
+            tb = t - T_air
+            y = ground - (abs(math.sin(tb * 11)) * 26 * math.exp(-tb * 5.5) if tb < T_b else 0)
+            ang = a_total
+            hgt = max(0.0, (ground - y) / (ground - apex))
+            squash = 1.0
+        _shadow(fr, (cx - D * (0.5 - 0.12 * hgt), ground + 58, cx + D * (0.5 - 0.12 * hgt), ground + 58 + 26 * (1 - 0.4 * hgt)),
+                alpha=int(140 * (1 - 0.55 * hgt)), blur=7)
+        c = math.cos(ang)
+        sn = abs(math.sin(ang))
+        scale = 1 + 0.22 * hgt
+        wD = max(8, int(D * scale * abs(c)))
+        hD = int(D * scale)
+        face = sprites["h" if c >= 0 else "t"]
+        face = face.resize((wD, hD), Image.BILINEAR)
+        shade = int(150 + 105 * abs(c))
+        face = ImageChops.multiply(face.convert("RGBA"), Image.new("RGBA", face.size, (shade, shade, shade, 255)))
+        th = int(14 * sn * scale)
+        ed = sprites["e"].resize((wD + th, hD), Image.BILINEAR)
+        fr.alpha_composite(ed, (int(cx - ed.width / 2), int(y - hD / 2)))
+        fr.alpha_composite(face, (int(cx - wD / 2), int(y - hD / 2)))
+        d = ImageDraw.Draw(fr)
+        d.text((22, 20), f"МОНЕТКА · ставка на {bet_side}", font=_font(16, "Bold"), fill=(240, 207, 123, 255))
+        if t > T_air + .25:
+            a = min(1.0, (t - T_air - .25) / .35)
+            lay = Image.new("RGBA", fr.size, (0, 0, 0, 0))
+            ld = ImageDraw.Draw(lay)
+            ld.rounded_rectangle((170, 392, 470, 452), 26, fill=(4, 28, 18, int(210 * a)), outline=(217, 180, 90, int(255 * a)), width=2)
+            res = f"+{bet * mult - bet}" if mult else f"−{bet}"
+            col = (125, 255, 176) if mult else (255, 120, 120)
+            ld.text((cx, 414), f"ВЫПАЛ {side.upper()}", font=_font(15, "Bold"), fill=(255, 255, 255, int(235 * a)), anchor="mm")
+            ld.text((cx, 438), res, font=_font(26), fill=col + (int(255 * a),), anchor="mm")
+            fr.alpha_composite(lay)
+        frames.append(fr.convert("RGB"))
+    return encode(frames, fps, hold_last=1.5)
+
+
+# ---------------------------------------------------------------- краш
+def crash_video(crash, players, k=0.085, fps=25):
+    """players: [(имя, множитель забора или None)]"""
+    from PIL import Image, ImageDraw, ImageFilter
+    bg = _img("crash_bg.png")
+    W, H = bg.size
+    left, right, top_y, bot = 56, W - 24, 72, 360
+    Tc = max(0.3, math.log(max(crash, 1.0001)) / k)
+    top = max(2.0, crash * 1.15)
+    rocket = _img("rocket.png").resize((38, 53), Image.LANCZOS)
+    T_fly = min(5.0, max(2.0, 1.4 + math.log(max(crash, 1.01)) * 1.5))
+    T_boom, T_end = 1.0, T_fly + 1.0 + 1.8
+
+    def pt(tau):
+        m = math.exp(k * tau)
+        return (left + (right - left) * 0.9 * min(1.0, tau / Tc), bot - (bot - top_y) * min(1.0, (m - 1) / (top - 1)))
+
+    # подписи оси
+    base = bg.copy()
+    d0 = ImageDraw.Draw(base)
+    for g in range(5):
+        gv = 1 + (top - 1) * g / 4
+        gy = bot - (bot - top_y) * g / 4
+        d0.text((left - 8, gy), f"{gv:.1f}x", font=_font(11, "Bold"), fill=(255, 255, 255, 150), anchor="rm")
+    rng = random.Random(int(crash * 100))
+    frames = []
+    for f in range(int(T_end * fps)):
+        t = f / fps
+        fr = base.copy()
+        flying = t < T_fly
+        p = min(1.0, t / T_fly) ** 1.0
+        p = 1 - (1 - p) ** 1.25 if flying else 1.0
+        tau = Tc * p
+        pts = [pt(Tc * i / 40) for i in range(41) if Tc * i / 40 <= tau + 1e-6] or [pt(0)]
+        px, py = pt(tau)
+        pts.append((px, py))
+        crashed = not flying
+        lc = (255, 90, 90) if crashed else (90, 240, 150)
+        lay = Image.new("RGBA", fr.size, (0, 0, 0, 0))
+        ld = ImageDraw.Draw(lay)
+        if len(pts) >= 2:
+            ld.polygon(pts + [(pts[-1][0], bot), (pts[0][0], bot)], fill=lc + (45,))
+            ld.line(pts, fill=lc + (90,), width=11, joint="curve")
+            ld.line(pts, fill=lc + (255,), width=4, joint="curve")
+        fr.alpha_composite(lay)
+        m = math.exp(k * tau)
+        if flying:
+            if len(pts) >= 3:
+                dx, dy = pts[-1][0] - pts[-3][0], pts[-1][1] - pts[-3][1]
+            else:
+                dx, dy = 1, -1
+            ang = math.degrees(math.atan2(dx, -dy))                # от вертикали, по часовой
+            fl = Image.new("RGBA", (60, 80), (0, 0, 0, 0))
+            fd = ImageDraw.Draw(fl)
+            L = 26 + rng.randint(0, 12)
+            fd.polygon([(24, 6), (36, 6), (30, 6 + L)], fill=(255, 140, 30, 230))
+            fd.polygon([(27, 6), (33, 6), (30, 6 + L * .6)], fill=(255, 235, 140, 255))
+            fl = fl.filter(ImageFilter.GaussianBlur(1.2))
+            ship = Image.new("RGBA", (140, 140), (0, 0, 0, 0))
+            ship.alpha_composite(fl, (40, 70 + 18))
+            ship.alpha_composite(rocket, (70 - 19, 70 - 26))
+            ship = ship.rotate(-ang, resample=Image.BICUBIC)
+            fr.alpha_composite(ship, (int(px - 70), int(py - 70)))
+            _glow_text(fr, (W // 2, 58), f"x{m:.2f}", _font(60), (255, 255, 255), blur=8)
+        else:
+            tb = t - T_fly
+            if tb < T_boom:
+                u = tb / T_boom
+                r = 10 + 62 * (1 - (1 - u) ** 2.2)
+                al = int(255 * (1 - u) ** 0.9)
+                ex = Image.new("RGBA", fr.size, (0, 0, 0, 0))
+                ed = ImageDraw.Draw(ex)
+                ed.ellipse((px - r, py - r, px + r, py + r), fill=(255, 100, 20, int(al * .6)))
+                ed.ellipse((px - r * .7, py - r * .7, px + r * .7, py + r * .7), fill=(255, 175, 50, int(al * .9)))
+                ed.ellipse((px - r * .4, py - r * .4, px + r * .4, py + r * .4), fill=(255, 245, 190, al))
+                rr2 = r * 1.5
+                ed.ellipse((px - rr2, py - rr2, px + rr2, py + rr2), outline=(255, 210, 120, int(al * .7)), width=3)
+                prng = random.Random(7)
+                for _ in range(34):
+                    a = prng.uniform(0, 2 * math.pi)
+                    sp = prng.uniform(.7, 1.9)
+                    r1 = r * sp * (0.9 + 0.5 * u) + 4
+                    r0 = r1 * 0.72
+                    ed.line((px + r0 * math.cos(a), py + r0 * math.sin(a), px + r1 * math.cos(a), py + r1 * math.sin(a)),
+                            fill=(255, 215, 110, al), width=3)
+                x0, y0 = int(max(0, px - 150)), int(max(0, py - 150))
+                x1, y1 = int(min(fr.width, px + 150)), int(min(fr.height, py + 150))
+                crop = ex.crop((x0, y0, x1, y1)).filter(ImageFilter.GaussianBlur(1.6))
+                fr.alpha_composite(crop, (x0, y0))
+            _glow_text(fr, (W // 2, 58), f"КРАШ x{crash:.2f}", _font(52), (255, 90, 90), blur=8)
+        d = ImageDraw.Draw(fr)
+        if crashed and players:
+            x = 36
+            for n, c in players[:4]:
+                label = f"{_clean_name(n, 8)} x{c:.2f}" if c else f"{_clean_name(n, 8)} взрыв"
+                col = (125, 255, 176) if c else (255, 120, 120)
+                tw = d.textlength(label, font=_font(13, "Bold"))
+                lay = Image.new("RGBA", fr.size, (0, 0, 0, 0))
+                ImageDraw.Draw(lay).rounded_rectangle((x, 372, x + tw + 22, 396), 12, fill=(0, 0, 0, 130), outline=col + (200,), width=1)
+                fr.alpha_composite(lay)
+                d.text((x + 11, 384), label, font=_font(13, "Bold"), fill=col + (255,), anchor="lm")
+                x += tw + 32
+        frames.append(fr.convert("RGB"))
+    return encode(frames, fps, hold_last=1.2)
+
+
+# ---------------------------------------------------------------- лобби и топ
+_TITLES = ((0, "Новичок"), (1500, "Игрок"), (3000, "Азартный"), (7000, "Высокий роллер"), (15000, "Король казино"))
+
+
+def lobby_image(name, chips, best):
+    """баннер-меню казино. -> BytesIO (jpeg)"""
+    from PIL import Image, ImageDraw
+    fr = _img("lobby_bg.png").convert("RGBA")
+    W, H = fr.size
+    # веер карт и фишки слева
+    for i, (cname, ang, dx, dy) in enumerate((("A" + "s", 16, 0, 12), ("K" + "h", 4, 34, 0), ("Q" + "d", -9, 68, 8))):
+        sp = _img(f"card_{cname}.png").rotate(ang, resample=Image.BICUBIC, expand=True)
+        _shadow(fr, (46 + dx, 188 + dy + 100, 46 + dx + 90, 188 + dy + 130), alpha=130, blur=6)
+        fr.alpha_composite(sp, (34 + dx, 186 + dy))
+    for si, (v, cnt) in enumerate(((100, 4), (500, 3), (25, 2))):
+        chip = _img(f"chip_{v}.png")
+        for kx in range(cnt):
+            fr.alpha_composite(chip, (34 + si * 54, 312 - kx * 5))
+    # панель игрока
+    px0, py0, px1, py1 = 292, 196, W - 24, H - 20
+    pl = Image.new("RGBA", fr.size, (0, 0, 0, 0))
+    ImageDraw.Draw(pl).rounded_rectangle((px0, py0, px1, py1), 22, fill=(18, 10, 34, 205), outline=(217, 180, 90, 230), width=2)
+    fr.alpha_composite(pl)
+    d = ImageDraw.Draw(fr)
+    nm = _clean_name(name, 18)
+    d.text((px0 + 22, py0 + 36), nm, font=_font(25, "Bold"), fill=(255, 255, 255, 255), anchor="ls")
+    _gtext(fr, (px0 + 22, py0 + 92), f"{_n(chips)}", _font(44), (255, 240, 170), (240, 170, 40))
+    wv = d.textlength(f"{_n(chips)}", font=_font(44))
+    d.text((px0 + 30 + wv, py0 + 92), "славБакс", font=_font(16, "Bold"), fill=(240, 207, 123, 255), anchor="ls")
+    cur = _TITLES[0][1]
+    nxt = None
+    for need, tname in _TITLES:
+        if (best or 0) >= need:
+            cur = tname
+        elif nxt is None:
+            nxt = (need, tname)
+    d.text((px0 + 22, py0 + 124), f"Статус: {cur}", font=_font(15, "Bold"), fill=(200, 180, 250, 255), anchor="ls")
+    bw = px1 - px0 - 44
+    d.rounded_rectangle((px0 + 22, py0 + 136, px0 + 22 + bw, py0 + 148), 6, fill=(255, 255, 255, 40))
+    if nxt:
+        lo = max(n for n, t in _TITLES if t == cur)
+        frac = max(0.02, min(1.0, ((best or 0) - lo) / (nxt[0] - lo)))
+        d.rounded_rectangle((px0 + 22, py0 + 136, px0 + 22 + bw * frac, py0 + 148), 6, fill=(255, 190, 60, 255))
+        d.text((px0 + 22, py0 + 168), f"до «{nxt[1]}»: рекорд {_n(best)} из {_n(nxt[0])}", font=_font(12), fill=(255, 255, 255, 150), anchor="ls")
+    else:
+        d.rounded_rectangle((px0 + 22, py0 + 136, px0 + 22 + bw, py0 + 148), 6, fill=(255, 190, 60, 255))
+        d.text((px0 + 22, py0 + 168), "высший статус", font=_font(12), fill=(255, 255, 255, 150), anchor="ls")
+    d.text((px1 - 22, py0 + 36), "ставка 10–1000", font=_font(13, "Bold"), fill=(200, 180, 250, 255), anchor="rm")
+    out = io.BytesIO()
+    fr.convert("RGB").save(out, "JPEG", quality=90, optimize=True)
+    out.seek(0)
+    out.name = "lobby.jpg"
+    return out
+
+
+def top_image(rows):
+    """рейтинг казино. rows: name, chips, best. -> BytesIO (jpeg)"""
+    from PIL import Image, ImageDraw, ImageFilter
+    n = max(1, len(rows))
+    W, H = 640, 150 + 52 * n
+    fr = Image.new("RGB", (W, H), (14, 7, 26))
+    d = ImageDraw.Draw(fr)
+    for y in range(H):
+        t = y / H
+        d.line([(0, y), (W, y)], fill=(int(46 - 30 * t), int(18 - 10 * t), int(70 - 40 * t)))
+    fr = fr.convert("RGBA")
+    rng = random.Random(3)
+    glow = Image.new("RGBA", fr.size, (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    for _ in range(14):
+        x, y, r = rng.randint(0, W), rng.randint(0, H), rng.randint(14, 40)
+        col = rng.choice(((255, 63, 164), (59, 130, 246), (255, 201, 60), (34, 211, 238)))
+        gd.ellipse((x - r, y - r, x + r, y + r), fill=col + (55,))
+    fr.alpha_composite(glow.filter(ImageFilter.GaussianBlur(10)))
+    d = ImageDraw.Draw(fr)
+    d.rounded_rectangle((6, 6, W - 7, H - 7), 22, outline=(217, 180, 90, 255), width=3)
+    for i in range(18):
+        x = 28 + i * (W - 56) / 17
+        d.ellipse((x - 4, 14, x + 4, 22), fill=(255, 212, 74, 255) if i % 2 == 0 else (255, 120, 200, 255))
+    _glow_text(fr, (W // 2, 66), "ТОП КАЗИНО", _font(44), (255, 226, 130), blur=7)
+    d.text((W // 2, 104), "самые богатые игроки по славБакс", font=_font(13, "Regular"), fill=(255, 255, 255, 140), anchor="mm")
+    medal = {1: ((255, 238, 160), (222, 150, 20)), 2: ((240, 242, 248), (150, 158, 175)), 3: ((240, 190, 140), (160, 90, 40))}
+    chip = _img("chip_100.png").resize((26, 27), Image.LANCZOS)
+    for i, r in enumerate(rows, 1):
+        y = 126 + (i - 1) * 52
+        lay = Image.new("RGBA", fr.size, (0, 0, 0, 0))
+        ImageDraw.Draw(lay).rounded_rectangle((26, y, W - 26, y + 44), 16, fill=(255, 255, 255, 30 if i > 3 else 46), outline=(255, 255, 255, 50), width=1)
+        fr.alpha_composite(lay)
+        d = ImageDraw.Draw(fr)
+        c1, c2 = medal.get(i, ((150, 150, 190), (80, 80, 120)))
+        for rr in range(18, 0, -1):
+            tt = 1 - rr / 18
+            col = tuple(int(c2[j] + (c1[j] - c2[j]) * tt) for j in range(3))
+            sh = -3 * tt
+            d.ellipse((54 + sh - rr, y + 22 + sh - rr, 54 + sh + rr, y + 22 + sh + rr), fill=col + (255,))
+        d.text((54, y + 22), str(i), font=_font(18), fill=(40, 25, 5, 255), anchor="mm")
+        d.text((86, y + 22), _clean_name((r["name"] or "?"), 20), font=_font(20, "Bold"), fill=(255, 255, 255, 255), anchor="lm")
+        best = r["best"] if "best" in r.keys() else r["chips"]
+        tname = _TITLES[0][1]
+        for need, tn in _TITLES:
+            if (best or 0) >= need:
+                tname = tn
+        d.text((318, y + 22), tname, font=_font(13, "Regular"), fill=(200, 180, 250, 255), anchor="lm")
+        fr.alpha_composite(chip, (W - 150 - 0, y + 9))
+        d.text((W - 44, y + 22), _n(r["chips"]), font=_font(21), fill=(255, 220, 110, 255), anchor="rm")
+    out = io.BytesIO()
+    fr.convert("RGB").save(out, "JPEG", quality=90, optimize=True)
+    out.seek(0)
+    out.name = "top.jpg"
     return out

@@ -100,7 +100,7 @@ async def _gif(info):
         if g == "slots":
             data, ext = await asyncio.to_thread(cr.slots_video, info["reels"], mult, bet, info.get("chips"))
         elif g == "coin":
-            data, ext = await asyncio.to_thread(cg.coin_gif, info["side"], info["arg"], mult, bet), "gif"
+            data, ext = await asyncio.to_thread(cr.coin_video, info["side"], info["arg"], mult, bet)
         else:
             data, ext = await asyncio.to_thread(cr.roulette_video, info["num"], info["col"], info["kind"].replace("🎡 ", ""), mult, bet)
         bio = io.BytesIO(data)

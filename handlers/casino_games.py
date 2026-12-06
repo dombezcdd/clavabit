@@ -303,9 +303,14 @@ async def _crash_run(bot, chat):
         # итоги и GIF
         winners = [(p["name"], p["cash"]) for p in rd["pl"].values()]
         try:
-            data = await asyncio.to_thread(crash_gif, rd["crash"], winners)
+            try:
+                from services import casino_render as _cr
+                data, ext = await asyncio.to_thread(_cr.crash_video, rd["crash"], winners)
+            except Exception:
+                log.exception("crash video")
+                data, ext = await asyncio.to_thread(crash_gif, rd["crash"], winners), "gif"
             bio = io.BytesIO(data)
-            bio.name = "crash.gif"
+            bio.name = f"crash.{ext}"
             tot_win = sum(int(p["bet"] * p["cash"]) - p["bet"] for p in rd["pl"].values() if p["cash"])
             tot_lose = sum(p["bet"] for p in rd["pl"].values() if not p["cash"])
             cap = f"💥 Ракета взорвалась на <b>x{rd['crash']:.2f}</b>\n" + (f"Выплачено: +{tot_win}\n" if tot_win else "") + \
@@ -476,7 +481,12 @@ def best_of(uid):
 async def send_lobby(update, caption, uid):
     me = update.effective_user
     try:
-        buf = await asyncio.to_thread(lobby_card, disp(me), chips_of(me.id), best_of(me.id))
+        try:
+            from services import casino_render as _cr
+            buf = await asyncio.to_thread(_cr.lobby_image, disp(me), chips_of(me.id), best_of(me.id))
+        except Exception:
+            log.exception("lobby render")
+            buf = await asyncio.to_thread(lobby_card, disp(me), chips_of(me.id), best_of(me.id))
         from handlers.finance import _send_photo
         await _send_photo(update.effective_message, buf, caption, reply_markup=menu_kb(uid))
     except Exception:
@@ -492,7 +502,12 @@ async def send_top(update):
         return await reply(update, "Пока никто не играл")
     try:
         from handlers.finance import _send_photo
-        buf = await asyncio.to_thread(top_card, rows)
+        try:
+            from services import casino_render as _cr
+            buf = await asyncio.to_thread(_cr.top_image, rows)
+        except Exception:
+            log.exception("top render")
+            buf = await asyncio.to_thread(top_card, rows)
         await _send_photo(update.effective_message, buf, "🏆 Топ игроков казино")
     except Exception:
         await reply(update, "🏆 <b>Топ казино</b>\n" + "\n".join(f"{i}. {esc(r['name'] or '?')} — {r['chips']}" for i, r in enumerate(rows, 1)))
