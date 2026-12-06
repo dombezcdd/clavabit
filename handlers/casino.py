@@ -190,6 +190,37 @@ async def _send_result(bot, chat, reply_to, txt, kb, info, uid=None, edit_id=Non
     return m
 
 
+async def _diag(update):
+    """«казино диагностика» (владелец): что за хост и сколько занимает рендер анимаций"""
+    import os
+    import sys
+    from config import BOT_VERSION
+    from services import casino_render as cr
+    lines = [f"🛠 <b>Диагностика казино</b> · v{BOT_VERSION}", f"Python {sys.version.split()[0]}, ядер: {os.cpu_count()}"]
+    try:
+        with open("/proc/meminfo") as fh:
+            mem = {k: int(v.split()[0]) // 1024 for k, v in (ln.split(":", 1) for ln in fh if ":" in ln)}
+        lines.append(f"Память свободно: {mem.get('MemAvailable', 0)} из {mem.get('MemTotal', 0)} МБ")
+    except Exception:
+        pass
+    ff = cr._ffmpeg()
+    lines.append("ffmpeg: " + (f"есть ({ff})" if ff else "<b>нет</b> → отправляются GIF"))
+    tests = (("слоты", cr.slots_video, (["🍒", "🍋", "🔔"], 0, 100, 800)),
+             ("слоты (2-й раз)", cr.slots_video, (["7️⃣", "🍒", "🍋"], 0, 100, 800)),
+             ("монетка", cr.coin_video, ("орёл", "орёл", 2, 100)),
+             ("рулетка", cr.roulette_video, (17, "black", "Чёрное", 2, 100)),
+             ("краш", cr.crash_video, (4.2, [("Тест", 2.0)])))
+    for name, fn, args in tests:
+        t = time.time()
+        try:
+            data, ext = await cr.run(fn, *args, timeout=90)
+            lines.append(f"{name}: {time.time() - t:.1f} с · {ext} · {len(data) // 1024} КБ")
+        except Exception as e:
+            lines.append(f"{name}: ошибка {e!r}")
+    lines.append("<i>Нормально: до 3 с на игру. Первый запуск дольше (грузятся картинки).</i>")
+    await reply(update, "\n".join(lines))
+
+
 async def handle_casino_text(update, context, low, text):
     if update.effective_chat.id not in ALLOWED:
         return False
@@ -199,6 +230,11 @@ async def handle_casino_text(update, context, low, text):
     me = update.effective_user
     touch(me)
     cmd, rest = m.group(1), (m.group(2) or "").split()
+    if cmd == "казино" and rest and rest[0] == "диагностика":
+        from handlers.nickpromo import is_owner_id
+        if is_owner_id(me.id):
+            await _diag(update)
+            return True
     if cmd == "фишки":
         await reply(update, f"💵 У тебя {chips_of(me.id)} славБакс. Играть: «казино»")
         return True

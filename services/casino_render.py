@@ -55,8 +55,9 @@ def _low_prio():
         pass
 
 
-async def run(fn, *args):
-    """Тяжёлый рендер: по одному за раз, с пониженным приоритетом. Если уже ждут MAX_QUEUE игр, поднимает Busy."""
+async def run(fn, *args, timeout=12):
+    """Тяжёлый рендер: по одному за раз, с пониженным приоритетом.
+    Busy: уже ждут MAX_QUEUE игр или рендер не уложился в timeout секунд (тогда шлём текст без анимации)."""
     global _POOL, _WAIT
     import asyncio
     import concurrent.futures
@@ -66,16 +67,24 @@ async def run(fn, *args):
         raise Busy()
     _WAIT += 1
     t0 = time.time()
-    try:
-        res = await asyncio.get_running_loop().run_in_executor(_POOL, lambda: fn(*args))
-        try:                                # в логах хоста видно, сколько реально занимает рендер
-            logging.getLogger("bot").info("casino render %s: %.1f с (очередь %d), %s, %d КБ",
-                                          getattr(fn, "__name__", "?"), time.time() - t0, _WAIT - 1, res[1], len(res[0]) // 1024)
-        except Exception:
-            pass
-        return res
-    finally:
+    name = getattr(fn, "__name__", "?")
+    fut = asyncio.get_running_loop().run_in_executor(_POOL, lambda: fn(*args))
+
+    def _done(f):
+        global _WAIT
         _WAIT -= 1
+        try:                                # в логах хоста видно, сколько реально занимает рендер
+            res = f.result()
+            logging.getLogger("bot").info("casino render %s: %.1f с, %s, %d КБ", name, time.time() - t0, res[1], len(res[0]) // 1024)
+        except BaseException:
+            pass
+
+    fut.add_done_callback(_done)
+    try:
+        return await asyncio.wait_for(asyncio.shield(fut), timeout)
+    except asyncio.TimeoutError:
+        logging.getLogger("bot").warning("casino render %s: дольше %s с, шлём без анимации", name, timeout)
+        raise Busy()
 
 
 def _ffmpeg():
@@ -94,7 +103,7 @@ def _ffmpeg():
 
 
 # ---------------------------------------------------------------- кодирование
-def encode(frames, fps, hold_last=1.6, gif_scale=0.55, gif_step=2):
+def encode(frames, fps, hold_last=1.6, gif_scale=0.7, gif_step=2):
     """frames: список PIL RGB -> (bytes, расширение). mp4 при наличии ffmpeg, иначе GIF."""
     frames = list(frames) + [frames[-1]] * int(hold_last * fps)
     ff = _ffmpeg()
@@ -120,8 +129,16 @@ def encode(frames, fps, hold_last=1.6, gif_scale=0.55, gif_step=2):
     small = []
     for fr in frames[::gif_step]:
         if gif_scale != 1:
-            fr = fr.resize((int(fr.width * gif_scale), int(fr.height * gif_scale)), Image.LANCZOS)
-        small.append(fr.convert("RGB").quantize(colors=128, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.FLOYDSTEINBERG))
+            fr = fr.resize((int(fr.width * gif_scale), int(fr.height * gif_scale)), Image.BILINEAR)
+        small.append(fr.convert("RGB"))
+    # одна палитра на весь ролик, без дизеринга: в ~10 раз быстрее и без «шума» на картинке
+    pick = small[::max(1, len(small) // 8)][:8]
+    w, h = small[0].size
+    mosaic = Image.new("RGB", (w * len(pick), h))
+    for i, p in enumerate(pick):
+        mosaic.paste(p, (i * w, 0))
+    pal = mosaic.quantize(colors=250, method=Image.Quantize.MEDIANCUT)
+    small = [p.quantize(palette=pal, dither=Image.Dither.NONE) for p in small]
     buf = io.BytesIO()
     small[0].save(buf, format="GIF", save_all=True, append_images=small[1:], duration=int(1000 / fps * gif_step), loop=0, optimize=False)
     return buf.getvalue(), "gif"
