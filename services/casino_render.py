@@ -94,7 +94,7 @@ def _ffmpeg():
 
 
 # ---------------------------------------------------------------- кодирование
-def encode(frames, fps, hold_last=1.6, gif_scale=0.62, gif_step=3):
+def encode(frames, fps, hold_last=1.6, gif_scale=0.55, gif_step=2):
     """frames: список PIL RGB -> (bytes, расширение). mp4 при наличии ffmpeg, иначе GIF."""
     frames = list(frames) + [frames[-1]] * int(hold_last * fps)
     ff = _ffmpeg()
