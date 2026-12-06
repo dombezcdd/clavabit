@@ -92,20 +92,23 @@ async def _play(bot, chat, uid, name, game, bet, arg):
 
 
 async def _gif(info):
-    """Анимация под результат (mp4 при наличии ffmpeg, иначе GIF); None, если не вышло."""
+    """Анимация под результат (mp4 при наличии ffmpeg, иначе GIF); None, если не вышло или очередь рендера полна."""
     from services import casino_gif as cg
     from services import casino_render as cr
     g, bet, mult = info["game"], info["bet"], info["mult"]
     try:
         if g == "slots":
-            data, ext = await asyncio.to_thread(cr.slots_video, info["reels"], mult, bet, info.get("chips"))
+            data, ext = await cr.run(cr.slots_video, info["reels"], mult, bet, info.get("chips"))
         elif g == "coin":
-            data, ext = await asyncio.to_thread(cr.coin_video, info["side"], info["arg"], mult, bet)
+            data, ext = await cr.run(cr.coin_video, info["side"], info["arg"], mult, bet)
         else:
-            data, ext = await asyncio.to_thread(cr.roulette_video, info["num"], info["col"], info["kind"].replace("🎡 ", ""), mult, bet)
+            data, ext = await cr.run(cr.roulette_video, info["num"], info["col"], info["kind"].replace("🎡 ", ""), mult, bet)
         bio = io.BytesIO(data)
         bio.name = f"casino.{ext}"
         return bio
+    except cr.Busy:
+        log.info("casino: очередь рендера полна, без анимации")
+        return None
     except Exception:
         log.exception("casino render")
     try:                                             # запасной вариант: старые простые GIF
@@ -123,6 +126,21 @@ async def _gif(info):
         return None
 
 
+_TASKS = set()
+
+
+def _typing(bot, chat):
+    """«отправляет видео…» сразу, пока рисуется анимация (не ждём ответа Telegram)"""
+    async def go():
+        try:
+            await bot.send_chat_action(chat, "upload_video")
+        except Exception:
+            pass
+    t = asyncio.create_task(go())
+    _TASKS.add(t)
+    t.add_done_callback(_TASKS.discard)
+
+
 from services.casino import LAST_MSG as _msgs
 
 
@@ -138,6 +156,7 @@ async def _send_result(bot, chat, reply_to, txt, kb, info, uid=None, edit_id=Non
             edit_id = None
     except Exception:
         pass
+    _typing(bot, chat)
     gif = await _gif(info)
     if edit_id:
         try:

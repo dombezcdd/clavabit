@@ -36,11 +36,58 @@ def _font(size, weight="ExtraBold"):
     return _c[key]
 
 
+# ---------------------------------------------------------------- очередь рендера
+class Busy(Exception):
+    """очередь рендера переполнена: анимацию пропускаем, шлём текст"""
+
+
+_POOL = None
+_WAIT = 0
+MAX_QUEUE = 3
+
+
+def _low_prio():
+    try:                                   # на Linux nice действует на один поток: бот и его ответы не страдают
+        os.setpriority(os.PRIO_PROCESS, 0, 10)
+    except Exception:
+        pass
+
+
+async def run(fn, *args):
+    """Тяжёлый рендер: по одному за раз, с пониженным приоритетом. Если уже ждут MAX_QUEUE игр, поднимает Busy."""
+    global _POOL, _WAIT
+    import asyncio
+    import concurrent.futures
+    if _POOL is None:
+        _POOL = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="casino-render", initializer=_low_prio)
+    if _WAIT >= MAX_QUEUE:
+        raise Busy()
+    _WAIT += 1
+    try:
+        return await asyncio.get_running_loop().run_in_executor(_POOL, lambda: fn(*args))
+    finally:
+        _WAIT -= 1
+
+
+def _ffmpeg():
+    """системный ffmpeg, а если нет, встроенный из imageio-ffmpeg (pip)"""
+    if "ffmpeg" not in _c:
+        path = shutil.which("ffmpeg")
+        if not path:
+            try:
+                import imageio_ffmpeg
+                path = imageio_ffmpeg.get_ffmpeg_exe()
+            except Exception:
+                path = None
+        _c["ffmpeg"] = path
+    return _c["ffmpeg"]
+
+
 # ---------------------------------------------------------------- кодирование
 def encode(frames, fps, hold_last=1.6, gif_scale=0.62, gif_step=3):
     """frames: список PIL RGB -> (bytes, расширение). mp4 при наличии ffmpeg, иначе GIF."""
     frames = list(frames) + [frames[-1]] * int(hold_last * fps)
-    ff = shutil.which("ffmpeg")
+    ff = _ffmpeg()
     if ff:
         try:
             w, h = frames[0].size

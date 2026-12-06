@@ -305,7 +305,9 @@ async def _crash_run(bot, chat):
         try:
             try:
                 from services import casino_render as _cr
-                data, ext = await asyncio.to_thread(_cr.crash_video, rd["crash"], winners)
+                data, ext = await _cr.run(_cr.crash_video, rd["crash"], winners)
+            except _cr.Busy:
+                raise
             except Exception:
                 log.exception("crash video")
                 data, ext = await asyncio.to_thread(crash_gif, rd["crash"], winners), "gif"
