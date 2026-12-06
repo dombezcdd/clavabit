@@ -4,12 +4,14 @@
 
 import io
 import json
+import logging
 import math
 import os
 import random
 import shutil
 import subprocess
 import tempfile
+import time
 
 from config import BASE
 
@@ -63,8 +65,15 @@ async def run(fn, *args):
     if _WAIT >= MAX_QUEUE:
         raise Busy()
     _WAIT += 1
+    t0 = time.time()
     try:
-        return await asyncio.get_running_loop().run_in_executor(_POOL, lambda: fn(*args))
+        res = await asyncio.get_running_loop().run_in_executor(_POOL, lambda: fn(*args))
+        try:                                # в логах хоста видно, сколько реально занимает рендер
+            logging.getLogger("bot").info("casino render %s: %.1f с (очередь %d), %s, %d КБ",
+                                          getattr(fn, "__name__", "?"), time.time() - t0, _WAIT - 1, res[1], len(res[0]) // 1024)
+        except Exception:
+            pass
+        return res
     finally:
         _WAIT -= 1
 
@@ -80,6 +89,7 @@ def _ffmpeg():
             except Exception:
                 path = None
         _c["ffmpeg"] = path
+        logging.getLogger("bot").info("casino: ffmpeg = %s", path or "нет (будут GIF)")
     return _c["ffmpeg"]
 
 
