@@ -12,15 +12,15 @@ from config import ALLOWED, HTML
 from core.helpers import reply
 from core.logger import log
 from core.utils import disp, link, today, touch
-from services.casino import (COIN_P, COOLDOWN, DAILY_BONUS, MAX_BET, MIN_BET, SLOT_PAY, chips_add, chips_of, claim_bonus,
-                             flip, roulette, spin_slots, top_chips)
+from services.casino import (COIN_P, COOLDOWN, DAILY_BONUS, MAX_BET, MIN_BET, SLOT_PAY, UP_MULTS, chips_add, chips_of,
+                             claim_bonus, flip, fmt_mult, parse_mult, roulette, spin_slots, top_chips, up_chance, upgrade)
 
 _last = {}
 _busy = set()
 KINDS = {"красное": "красное", "красный": "красное", "чёрное": "чёрное", "черное": "чёрное", "чёрный": "чёрное",
          "черный": "чёрное", "чётное": "чётное", "четное": "чётное", "нечётное": "нечётное", "нечетное": "нечётное",
          "зеро": "число"}
-CMD_RE = re.compile(r"^(слоты|слот|монетка|монета|рулетка|казино|фишки|бонус фишки|топ фишек|блэкджек|блекджек|бж|краш|ракета)(?:\s+(.*))?$")
+CMD_RE = re.compile(r"^(слоты|слот|монетка|монета|рулетка|казино|фишки|бонус фишки|топ фишек|блэкджек|блекджек|бж|краш|ракета|апгрейд|апгрейдер)(?:\s+(.*))?$")
 
 
 def _menu(uid):
@@ -37,9 +37,35 @@ def _help(uid):
             "🎰 <code>слоты 50</code>\n"
             "💵 <code>монетка 20 орёл</code> (или решка)\n"
             "🎡 <code>рулетка 30 красное</code> (чёрное, чётное, нечётное, <code>число 17</code>)\n"
-            "🃏 <code>блэкджек 50</code> · 🚀 <code>краш 50</code> · 🎡 <code>рулетка стол</code> (общий стол)\n\n"
+            "🃏 <code>блэкджек 50</code> · 🚀 <code>краш 50</code> · 🎡 <code>рулетка стол</code> (общий стол)\n"
+            "⚡ <code>апгрейд 100</code> или <code>апгрейд 100 x5</code>: выбери множитель, чем выше, тем меньше шанс\n\n"
             f"Слоты: {pay}\n"
             f"«бонус славБакс» +{DAILY_BONUS} раз в сутки · «топ славБакс»")
+
+
+def _pct(p):
+    return (f"{p * 100:.1f}".rstrip("0").rstrip(".")).replace(".", ",") + "%"
+
+
+def _up_text(uid, bet):
+    rows = "\n".join(f"×{fmt_mult(m).replace('.', ',')} → {int(bet * m)} 💵 · шанс {_pct(up_chance(m))}" for m in UP_MULTS)
+    return (f"⚡ <b>АПГРЕЙДЕР</b> · ставка {bet} 💵 · у тебя {chips_of(uid)}\n"
+            "Выбери множитель. Если стрелка на колесе попадёт в зелёную зону, получишь ставку × множитель, "
+            "если нет, ставка сгорит. Чем выше множитель, тем уже зелёная зона.\n\n" + rows +
+            "\n\nСвой множитель: <code>апгрейд 100 x7</code> (от 1,2 до 50)")
+
+
+def _up_kb(uid, bet):
+    rows, row = [], []
+    for m in UP_MULTS:
+        row.append(B(f"×{fmt_mult(m).replace('.', ',')} · {_pct(up_chance(m))}", callback_data=f"cas:{uid}:up:{bet}:{fmt_mult(m)}"))
+        if len(row) == 3:
+            rows.append(row)
+            row = []
+    if row:
+        rows.append(row)
+    rows.append([B("🎰 Меню", callback_data=f"cas:{uid}:menu")])
+    return InlineKeyboardMarkup(rows)
 
 
 async def _play(bot, chat, uid, name, game, bet, arg):
@@ -61,6 +87,16 @@ async def _play(bot, chat, uid, name, game, bet, arg):
         side, mult = flip(arg)
         title = f"💵 Монетка ({arg})"
         res = f"выпало: {side}"
+    elif game == "up":
+        m = parse_mult(arg)
+        if m is None:
+            chips_add(uid, bet)
+            return "Множитель от 1,2 до 50, например «апгрейд 100 x5»", None, True
+        ok, chance = upgrade(m)
+        mult = m if ok else 0
+        up_win = int(bet * m) if ok else 0
+        title = f"⚡ Апгрейд ×{fmt_mult(m)} · шанс {chance * 100:.1f}%".replace(".0%", "%").replace(".", ",")
+        res = "стрелка попала в зелёную зону" if ok else "стрелка мимо зелёной зоны"
     else:
         kind, num = (arg.split(":") + [None])[:2]
         n, col, mult = roulette(kind, num)
@@ -68,7 +104,7 @@ async def _play(bot, chat, uid, name, game, bet, arg):
         res = f"выпало {n} · {col}"
     from services.xp import quest_hit
     await quest_hit(bot, uid, "casino", chat)
-    win = bet * mult
+    win = up_win if game == "up" else bet * mult
     if win:
         chips_add(uid, win)
     if mult == 0:
@@ -84,9 +120,11 @@ async def _play(bot, chat, uid, name, game, bet, arg):
         info["reels"] = reels
     elif game == "coin":
         info["side"] = side
+    elif game == "up":
+        info.update(ok=ok, chance=chance, m=m, win=up_win)
     else:
         info.update(num=n, col=col, kind=title)
-    kb = InlineKeyboardMarkup([[B(f"🔁 Ещё раз ({bet})", callback_data=f"cas:{uid}:{ 'slots' if game == 'slots' else 'coin' if game == 'coin' else 'rul'}:{bet}:{arg}"),
+    kb = InlineKeyboardMarkup([[B(f"🔁 Ещё раз ({bet})", callback_data=f"cas:{uid}:{ 'slots' if game == 'slots' else 'coin' if game == 'coin' else 'up' if game == 'up' else 'rul'}:{bet}:{arg}"),
                                 B("🎰 Меню", callback_data=f"cas:{uid}:menu")]])
     return txt, kb, None, info
 
@@ -101,6 +139,8 @@ async def _gif(info):
             data, ext = await cr.run(cr.slots_video, info["reels"], mult, bet, info.get("chips"))
         elif g == "coin":
             data, ext = await cr.run(cr.coin_video, info["side"], info["arg"], mult, bet)
+        elif g == "up":
+            data, ext = await cr.run(cr.upgrade_video, info["chance"], info["m"], info["ok"], bet)
         else:
             data, ext = await cr.run(cr.roulette_video, info["num"], info["col"], info["kind"].replace("🎡 ", ""), mult, bet)
         bio = io.BytesIO(data)
@@ -111,6 +151,8 @@ async def _gif(info):
         return None
     except Exception:
         log.exception("casino render")
+    if g == "up":
+        return None
     try:                                             # запасной вариант: старые простые GIF
         if g == "slots":
             data = await asyncio.to_thread(cg.slots_gif, info["reels"], mult, bet)
@@ -273,8 +315,24 @@ async def handle_casino_text(update, context, low, text):
         if err:
             await reply(update, err)
         return True
-    if cmd == "казино" and False:
-        pass
+    if cmd in ("апгрейд", "апгрейдер"):
+        try:
+            bet = int(rest[0])
+        except (ValueError, IndexError):
+            await reply(update, "Ставка числом: «апгрейд 100» (потом выберешь множитель) или сразу «апгрейд 100 x5»")
+            return True
+        if bet < MIN_BET or bet > MAX_BET:
+            await reply(update, f"Ставка от {MIN_BET} до {MAX_BET} славБакс")
+            return True
+        if len(rest) > 1:
+            mm = parse_mult(rest[1])
+            if mm is None:
+                await reply(update, "Множитель от 1,2 до 50, например «апгрейд 100 x5»")
+                return True
+            await _run(update.effective_message, context.bot, me, "up", bet, fmt_mult(mm))
+        else:
+            await update.effective_message.reply_text(_up_text(me.id, bet), parse_mode=HTML, reply_markup=_up_kb(me.id, bet))
+        return True
     if cmd == "казино" or (not rest and cmd in ("слоты", "слот", "монетка", "монета", "рулетка")):
         await G.send_lobby(update, _help(me.id), me.id)
         return True
@@ -346,6 +404,12 @@ async def on_casino_btn(update, context):
         return
     if len(p) < 4 or not p[3].isdigit():
         return await q.answer()
+    if p[2] == "upm":                                  # кнопка «Апгрейд» в меню: показать выбор множителя
+        bet = max(MIN_BET, min(MAX_BET, int(p[3])))
+        await q.answer()
+        await context.bot.send_message(q.message.chat_id, _up_text(q.from_user.id, bet), parse_mode=HTML,
+                                       reply_markup=_up_kb(q.from_user.id, bet))
+        return
     game, bet, arg = p[2], int(p[3]), (p[4] if len(p) > 4 else "")
     if game == "coin" and arg not in ("орёл", "решка"):
         return await q.answer()
@@ -360,5 +424,10 @@ async def on_casino_btn(update, context):
             return await q.answer(r[0], show_alert=True)
         await q.answer("Крутим…")
         await _send_result(context.bot, q.message.chat_id, None, r[0], r[1], r[3], uid=me.id, edit_id=q.message.message_id)
+        if game == "up" and q.message.text:            # старое текстовое меню множителей убираем
+            try:
+                await q.message.delete()
+            except Exception:
+                pass
     finally:
         _busy.discard(me.id)

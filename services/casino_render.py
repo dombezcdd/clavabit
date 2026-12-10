@@ -901,3 +901,173 @@ def top_image(rows):
     out.seek(0)
     out.name = "top.jpg"
     return out
+
+
+# ---------------------------------------------------------------- апгрейдер
+_UP_C = (320, 262)
+_UP_RO, _UP_RI = 165, 135
+
+
+def _up_bg():
+    if "up_bg" not in _c:
+        from PIL import Image, ImageDraw, ImageFilter
+        W, H = 640, 480
+        base = Image.new("RGB", (W, H))
+        d = ImageDraw.Draw(base)
+        for y in range(H):
+            t = y / H
+            d.line([(0, y), (W, y)], fill=(int(40 - 24 * t), int(14 - 8 * t), int(66 - 36 * t)))
+        fr = base.convert("RGBA")
+        rng = random.Random(11)
+        glow = Image.new("RGBA", fr.size, (0, 0, 0, 0))
+        gd = ImageDraw.Draw(glow)
+        for _ in range(16):
+            x, y, r = rng.randint(0, W), rng.randint(0, H), rng.randint(16, 46)
+            col = rng.choice(((255, 63, 164), (59, 130, 246), (255, 201, 60), (34, 211, 238)))
+            gd.ellipse((x - r, y - r, x + r, y + r), fill=col + (50,))
+        fr.alpha_composite(glow.filter(ImageFilter.GaussianBlur(12)))
+        d = ImageDraw.Draw(fr)
+        d.rounded_rectangle((6, 6, W - 7, H - 7), 24, outline=(217, 180, 90, 255), width=3)
+        for i in range(20):
+            x = 30 + i * (W - 60) / 19
+            d.ellipse((x - 4, 14, x + 4, 22), fill=(255, 212, 74, 255) if i % 2 == 0 else (255, 120, 200, 255))
+        _glow_text(fr, (W // 2, 50), "АПГРЕЙДЕР", _font(34), (255, 226, 130), blur=6)
+        _c["up_bg"] = fr
+    return _c["up_bg"]
+
+
+def _up_ring(chance):
+    """колесо: зелёная зона начинается сверху и идёт по часовой на chance*360 градусов"""
+    from PIL import Image, ImageDraw, ImageFilter
+    SS = 2
+    Rr = _UP_RO + 18
+    S = 2 * Rr
+    c = Rr * SS
+    ro, ri = _UP_RO * SS, _UP_RI * SS
+    bw = ro - ri
+    zone = chance * 360
+    box = (c - ro, c - ro, c + ro, c + ro)
+    big = Image.new("RGBA", (S * SS, S * SS), (0, 0, 0, 0))
+    glow = Image.new("RGBA", big.size, (0, 0, 0, 0))
+    ImageDraw.Draw(glow).arc(box, -90, -90 + zone, fill=(80, 255, 160, 255), width=bw + 10 * SS)
+    big.alpha_composite(glow.filter(ImageFilter.GaussianBlur(10 * SS)))
+    d = ImageDraw.Draw(big)
+    d.arc(box, 0, 360, fill=(34, 22, 62, 255), width=bw)
+    d.arc(box, -90 + zone, 270, fill=(170, 40, 76, 255), width=bw)
+    d.arc(box, -90, -90 + zone, fill=(52, 214, 126, 255), width=bw)
+    d.ellipse(box, outline=(217, 180, 90, 255), width=2 * SS)
+    d.ellipse((c - ri, c - ri, c + ri, c + ri), outline=(217, 180, 90, 255), width=2 * SS)
+    for a in range(0, 360, 5):
+        ln = 11 if a % 45 == 0 else 5
+        ang = math.radians(a - 90)
+        r0, r1 = ri + 4 * SS, ri + (4 + ln) * SS
+        d.line((c + r0 * math.cos(ang), c + r0 * math.sin(ang), c + r1 * math.cos(ang), c + r1 * math.sin(ang)),
+               fill=(255, 255, 255, 120), width=SS)
+    return big.resize((S, S), Image.LANCZOS)
+
+
+def upgrade_video(chance, mult, ok, bet, fps=25):
+    """колесо апгрейдера: ok — попала ли стрелка в зелёную зону"""
+    from PIL import Image, ImageDraw, ImageFilter
+    bg = _up_bg()
+    W, H = bg.size
+    cx, cy = _UP_C
+    ring = _up_ring(chance)
+    S = ring.width
+    payout = int(bet * mult)
+    fm = f"{mult:g}"
+    pct = f"{chance * 100:.1f}".rstrip("0").rstrip(".").replace(".", ",")
+
+    # неподвижные слои: центр с суммами и указатель
+    hub = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    hd = ImageDraw.Draw(hub)
+    hd.ellipse((cx - 112, cy - 112, cx + 112, cy + 112), fill=(14, 8, 30, 238), outline=(217, 180, 90, 255), width=3)
+    hd.text((cx, cy - 66), "СТАВКА", font=_font(12, "Bold"), fill=(200, 180, 250, 255), anchor="mm")
+    hd.text((cx, cy - 38), _n(bet), font=_font(34), fill=(255, 255, 255, 255), anchor="mm")
+    hd.polygon([(cx - 12, cy - 12), (cx + 12, cy - 12), (cx, cy + 4)], fill=(217, 180, 90, 255))
+    hd.text((cx, cy + 24), f"ВЫИГРЫШ ×{fm}", font=_font(12, "Bold"), fill=(200, 180, 250, 255), anchor="mm")
+    _gtext(hub, (cx, cy + 70), _n(payout), _font(38), (255, 240, 170), (240, 170, 40), anchor="ms")
+    info = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(info).text((cx, H - 24), f"шанс {pct}% · ×{fm}", font=_font(14, "Bold"), fill=(255, 255, 255, 150), anchor="mm")
+
+    tri = [(cx - 15, cy - _UP_RO - 22), (cx + 15, cy - _UP_RO - 22), (cx, cy - _UP_RO + 16)]
+    ptr_glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(ptr_glow).polygon(tri, fill=(255, 210, 80, 255))
+    ptr = ptr_glow.filter(ImageFilter.GaussianBlur(6))
+    pd = ImageDraw.Draw(ptr)
+    pd.polygon(tri, fill=(255, 215, 90, 255), outline=(60, 35, 5, 255))
+    pd.polygon([(cx - 7, cy - _UP_RO - 18), (cx + 7, cy - _UP_RO - 18), (cx, cy - _UP_RO + 4)], fill=(255, 246, 190, 255))
+
+    # куда встанет колесо
+    rng = random.Random()
+    zone = chance * 360
+    if ok:
+        a_t = rng.uniform(zone * 0.12, zone * 0.88) if zone > 10 else zone / 2
+    else:
+        a_t = rng.uniform(zone + 5, 355)
+    phi0 = rng.uniform(0, 360)
+    delta = 4 * 360 + ((-a_t - phi0) % 360)
+    T_spin, T_end = 4.4, 6.9
+
+    def phi_at(t):
+        u = max(0.0, min(1.0, t / T_spin))
+        return phi0 + delta * (1 - (1 - u) ** 3)
+
+    def wheel(t):
+        p = phi_at(t)
+        step = p - phi_at(t - 1.0 / fps)
+        if step < 8:
+            return ring.rotate(-p, resample=Image.BICUBIC)
+        a = ring.rotate(-p, resample=Image.BICUBIC)
+        b = ring.rotate(-(p - step / 2), resample=Image.BICUBIC)
+        c = ring.rotate(-(p - step), resample=Image.BICUBIC)
+        return Image.blend(Image.blend(a, b, 0.5), c, 1 / 3)
+
+    good = (125, 255, 176)
+    bad = (255, 120, 120)
+    parts = []
+    for _ in range(70):
+        ang = rng.uniform(-math.pi, 0) if rng.random() < 0.85 else rng.uniform(0, math.pi)
+        parts.append((ang, rng.uniform(150, 470), rng.uniform(3, 6.5), rng.choice(((255, 215, 90), (125, 255, 176), (255, 255, 255))),
+                      rng.uniform(1.3, 2.1)))
+    frames = []
+    for f in range(int(T_end * fps)):
+        t = f / fps
+        fr = bg.copy()
+        fr.alpha_composite(wheel(t), (cx - S // 2, cy - S // 2))
+        fr.alpha_composite(hub)
+        fr.alpha_composite(ptr)
+        if t < T_spin + 0.3:
+            fr.alpha_composite(info)
+        if t >= T_spin:
+            tt = t - T_spin
+            col = good if ok else bad
+            pulse = 0.55 + 0.45 * math.sin(tt * 9)
+            fl = Image.new("RGBA", (120, 120), (0, 0, 0, 0))
+            ImageDraw.Draw(fl).ellipse((40, 40, 80, 80), fill=col + (int(200 * pulse * max(0.0, 1 - tt / 2.4)),))
+            fr.alpha_composite(fl.filter(ImageFilter.GaussianBlur(7)), (cx - 60, cy - (_UP_RO + _UP_RI) // 2 - 60))
+            if ok:
+                lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+                ld = ImageDraw.Draw(lay)
+                for ang, sp, r, pc, life in parts:
+                    if tt > life:
+                        continue
+                    x = cx + sp * math.cos(ang) * tt
+                    y = cy - 150 + sp * math.sin(ang) * tt + 0.5 * 520 * tt * tt
+                    al = int(255 * (1 - tt / life))
+                    ld.ellipse((x - r, y - r, x + r, y + r), fill=pc + (al,))
+                fr.alpha_composite(lay)
+            elif tt < 0.5:
+                fr.alpha_composite(Image.new("RGBA", (W, H), (255, 40, 70, int(70 * (1 - tt / 0.5)))))
+            if tt > 0.3:
+                a = min(1.0, (tt - 0.3) / 0.35)
+                lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+                ld = ImageDraw.Draw(lay)
+                ld.rounded_rectangle((130, 432, 510, 470), 18, fill=(4, 20, 18, 255), outline=(217, 180, 90, 255), width=2)
+                if ok:
+                    ld.text((cx, 452), f"АПГРЕЙД ×{fm}   +{_n(payout - bet)}", font=_font(22), fill=good + (int(255 * a),), anchor="mm")
+                else:
+                    ld.text((cx, 452), f"НЕ ПОВЕЗЛО   −{_n(bet)}", font=_font(22), fill=bad + (int(255 * a),), anchor="mm")
+                fr.alpha_composite(lay)
+        frames.append(fr.convert("RGB"))
+    return encode(frames, fps, hold_last=1.4)

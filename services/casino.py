@@ -53,6 +53,37 @@ REDS = {1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36}
 WHEEL = list(range(37)) + ["00"]                                # два зеро
 
 
+UP_RTP = 0.92                                                   # апгрейдер: шанс = 0,92 / множитель
+UP_MULTS = (1.5, 2, 3, 5, 10, 20, 50)
+UP_MIN, UP_MAX = 1.2, 50
+
+
+def up_chance(m):
+    return min(0.95, UP_RTP / m)
+
+
+def parse_mult(s):
+    """«x5», «х5», «5», «1,5» -> число от UP_MIN до UP_MAX (с одним знаком после запятой) или None"""
+    s = (s or "").lower().replace("х", "x").replace("×", "x").replace(",", ".").lstrip("x").strip()
+    try:
+        v = round(float(s), 1)
+    except ValueError:
+        return None
+    if not UP_MIN <= v <= UP_MAX:
+        return None
+    return int(v) if v == int(v) else v
+
+
+def fmt_mult(m):
+    return f"{m:g}"
+
+
+def upgrade(m):
+    """-> (удалось?, шанс)"""
+    p = up_chance(m)
+    return random.random() < p, p
+
+
 def spin_slots():
     syms = list(SLOT_W)
     reels = random.choices(syms, weights=[SLOT_W[s] for s in syms], k=3)

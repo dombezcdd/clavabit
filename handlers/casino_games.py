@@ -470,7 +470,7 @@ def menu_kb(uid):
         [B("💵 Орёл 20", callback_data=f"cas:{uid}:coin:20:орёл"), B("💵 Решка 20", callback_data=f"cas:{uid}:coin:20:решка")],
         [B("🔴 Красное 20", callback_data=f"cas:{uid}:rul:20:красное"), B("⚫ Чёрное 20", callback_data=f"cas:{uid}:rul:20:чёрное")],
         [B("🃏 Блэкджек 50", callback_data=f"cg:{uid}:bj:new:50"), B("🚀 Краш 50", callback_data="cg:0:crash:join:50")],
-        [B("🎡 Общий стол", callback_data=f"cg:{uid}:tbl:open")],
+        [B("🎡 Общий стол", callback_data=f"cg:{uid}:tbl:open"), B("⚡ Апгрейд 50", callback_data=f"cas:{uid}:upm:50")],
     ])
 
 

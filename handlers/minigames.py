@@ -73,7 +73,8 @@ GAME_WORDS = ["компьютер", "телефон", "собака", "школ�
 
 
 GAME_START = {"угадай число": "number", "анаграмма": "scramble", "кто быстрее": "speed", "виселица": "hang",
-              "быстрый счёт": "math", "быстрый счет": "math", "угадай эмодзи": "emoji", "правда или ложь": "tf"}
+              "быстрый счёт": "math", "быстрый счет": "math", "угадай эмодзи": "emoji", "правда или ложь": "tf",
+              "слова": "wordle", "вордли": "wordle", "угадай слово": "wordle"}
 
 
 GAME_LIST_WORDS = {"мини игры", "мини-игры", "миниигры"}
@@ -196,8 +197,64 @@ async def _announce(bot, chat_id, text):
     if g and g["kind"] == "hang":
         m = await bot.send_message(chat_id, hang_text(g), parse_mode=HTML, reply_markup=hang_kb(g))
         g["msg"] = m.message_id
+    elif g and g["kind"] == "wordle":
+        await _wordle_show(bot, chat_id, g, caption=text)
     else:
         await bot.send_message(chat_id, text, parse_mode=HTML)
+
+
+WORDLE_PER_USER = 3
+
+
+def _wordle_caption(g):
+    from services.wordle import MAX_ROWS
+    return (f"🟩 <b>Слова</b> · попыток осталось: {MAX_ROWS - len(g['rows'])}\n"
+            "Пиши <code>слово крыша</code> или отвечай на картинку словом.")
+
+
+async def _wordle_show(bot, chat_id, g, final=None, caption=None):
+    """Картинка поля: правим сообщение игры, а если не вышло, шлём новое."""
+    from services.wordle import board_image
+    buf = await asyncio.to_thread(board_image, g["rows"], final, g["word"] if final else None)
+    cap = caption or _wordle_caption(g)
+    mid = g.get("msg")
+    if mid:
+        try:
+            from telegram import InputMediaPhoto
+            await bot.edit_message_media(chat_id=chat_id, message_id=mid,
+                                         media=InputMediaPhoto(buf, caption=cap, parse_mode=HTML))
+            return
+        except Exception as ex:
+            if "not modified" in str(ex).lower():
+                return
+            log.warning("wordle edit: %r", ex)
+            buf.seek(0)
+    m = await bot.send_photo(chat_id, buf, caption=cap, parse_mode=HTML)
+    g["msg"] = m.message_id
+
+
+async def wordle_guess(update, context, g, me, guess):
+    from services.wordle import MAX_ROWS, evaluate
+    chat_id = update.effective_chat.id
+    uid, name = me.id, disp(me)
+    if any(r[0] == guess for r in g["rows"]):
+        return await reply(update, "Это слово уже пробовали 🙂")
+    if g["tries"].get(uid, 0) >= WORDLE_PER_USER and not _is_owner_id(uid):
+        return await reply(update, f"У тебя уже {WORDLE_PER_USER} попытки, пусть попробуют другие 🙂")
+    g["tries"][uid] = g["tries"].get(uid, 0) + 1
+    g.setdefault("players", set()).add(uid)
+    g["rows"].append((guess, evaluate(guess, g["word"]), uid, name))
+    if guess == g["word"]:
+        GAMES.pop(chat_id, None)
+        await _wordle_show(context.bot, chat_id, g, "win", "🏆 Слово угадано!")
+        await game_win(update, uid, name, f"Слово «{g['word']}», попыток: {len(g['rows'])}. ", context.bot, g)
+        return
+    if len(g["rows"]) >= MAX_ROWS:
+        GAMES.pop(chat_id, None)
+        await _wordle_show(context.bot, chat_id, g, "lose", "💀 Попытки закончились.")
+        await game_end(context.bot, g)
+        return
+    await _wordle_show(context.bot, chat_id, g)
 
 
 async def game_end(bot, g):
@@ -295,6 +352,15 @@ def game_launch(chat_id, uid, kind):
         g["word"] = "правда" if val else "ложь"
         g["until"] = time.time() + 60
         text = f"🧠 Правда или ложь?\n<b>{fact}</b>\nКто первым напишет «правда» или «ложь» верно, тот и выигрывает."
+    elif kind == "wordle":
+        from content.words5 import WORDS
+        g["word"] = random.choice(WORDS)
+        g["rows"] = []
+        g["tries"] = {}
+        g["until"] = time.time() + 900
+        text = ("🟩 <b>Слова</b>: всем чатом угадываем слово из 5 букв. Попыток 8 на всех, у каждого до 3.\n"
+                "Пиши <code>слово крыша</code> или отвечай на картинку словом.\n"
+                "🟩 буква на месте · 🟨 есть в слове, но не здесь · ⬛ такой буквы нет. Время 15 минут.")
     elif kind == "emoji":
         e, w = random.choice(list(EMOJI_WORDS.items()))
         g["word"] = w
@@ -318,7 +384,8 @@ def games_kb():
          InlineKeyboardButton("🪢 Виселица", callback_data="game:hang")],
         [InlineKeyboardButton("🧮 Быстрый счёт", callback_data="game:math"),
          InlineKeyboardButton("🎭 Угадай эмодзи", callback_data="game:emoji")],
-        [InlineKeyboardButton("🧠 Правда или ложь", callback_data="game:tf")]])
+        [InlineKeyboardButton("🧠 Правда или ложь", callback_data="game:tf"),
+         InlineKeyboardButton("🟩 Слова", callback_data="game:wordle")]])
 
 
 async def on_game_btn(update, context):
@@ -355,7 +422,7 @@ async def games_text(update, context, clean, text):
         return True
     if clean in GAME_LIST_WORDS:
         await reply(update, "🎮 <b>Мини-игры</b> для всех участников\n"
-                            "Нажми кнопку или напиши: «угадай число», «анаграмма», «кто быстрее», «виселица», «быстрый счёт», «угадай эмодзи».\n"
+                            "Нажми кнопку или напиши: «угадай число», «анаграмма», «кто быстрее», «виселица», «быстрый счёт», «угадай эмодзи», «слова».\n"
                             "Остановить: «стоп игра». Рейтинг побед: «топ игр»",
                     reply_markup=games_kb())
         return True
@@ -405,6 +472,23 @@ async def games_text(update, context, clean, text):
     if kind in ("scramble", "speed", "emoji", "tf") and clean == g["word"]:
         GAMES.pop(chat_id, None)
         await game_win(update, me.id, disp(me), f"Слово «{g['word']}». ", context.bot, g)
+        return True
+    if kind == "wordle":
+        msg = update.effective_message
+        cand = None
+        if clean.startswith("слово ") and len(clean.split()) == 2:
+            cand = clean.split()[1]
+        elif (msg is not None and msg.reply_to_message is not None and g.get("msg")
+              and msg.reply_to_message.message_id == g["msg"] and len(clean.split()) == 1):
+            cand = clean
+        if cand is None:
+            return False
+        from services.wordle import is_word, norm
+        cand = norm(cand)
+        if not is_word(cand):
+            await reply(update, "Нужно слово из 5 букв, например «слово крыша»")
+            return True
+        await wordle_guess(update, context, g, me, cand)
         return True
     if kind == "hang":
         if clean == g["word"] or (len(clean) == 1 and clean.isalpha()):
