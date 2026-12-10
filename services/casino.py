@@ -53,9 +53,31 @@ REDS = {1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36}
 WHEEL = list(range(37)) + ["00"]                                # два зеро
 
 
-UP_RTP = 0.92                                                   # апгрейдер: шанс = 0,92 / множитель
+UP_RTP = 0.80                                                   # апгрейдер: шанс = 0,80 / множитель (казино в плюсе на 20%)
 UP_MULTS = (1.5, 2, 3, 5, 10, 20, 50)
 UP_MIN, UP_MAX = 1.2, 50
+UP_DAY_LIMIT = 10                                               # апгрейдов на человека в сутки (владельцу можно менять: «апгрейд лимит N»)
+
+
+def up_day_limit():
+    from database.state import state_get
+    try:
+        return max(0, int(state_get("up_day_limit") or UP_DAY_LIMIT))
+    except ValueError:
+        return UP_DAY_LIMIT
+
+
+def up_used(uid, day):
+    db.execute("CREATE TABLE IF NOT EXISTS up_runs(user_id INTEGER, day TEXT, n INTEGER, PRIMARY KEY(user_id, day))")
+    r = db.execute("SELECT n FROM up_runs WHERE user_id=? AND day=?", (uid, day)).fetchone()
+    return r["n"] if r else 0
+
+
+def up_count(uid, day):
+    up_used(uid, day)
+    db.execute("INSERT INTO up_runs(user_id,day,n) VALUES(?,?,1) ON CONFLICT(user_id,day) DO UPDATE SET n=n+1", (uid, day))
+    db.execute("DELETE FROM up_runs WHERE day<>?", (day,))
+    db.commit()
 
 
 def up_chance(m):

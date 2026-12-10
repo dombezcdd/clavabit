@@ -13,7 +13,8 @@ from core.helpers import reply
 from core.logger import log
 from core.utils import disp, link, today, touch
 from services.casino import (COIN_P, COOLDOWN, DAILY_BONUS, MAX_BET, MIN_BET, SLOT_PAY, UP_MULTS, chips_add, chips_of,
-                             claim_bonus, flip, fmt_mult, parse_mult, roulette, spin_slots, top_chips, up_chance, upgrade)
+                             claim_bonus, flip, fmt_mult, parse_mult, roulette, spin_slots, top_chips, up_chance, up_count,
+                             up_day_limit, up_used, upgrade)
 
 _last = {}
 _busy = set()
@@ -38,7 +39,7 @@ def _help(uid):
             "💵 <code>монетка 20 орёл</code> (или решка)\n"
             "🎡 <code>рулетка 30 красное</code> (чёрное, чётное, нечётное, <code>число 17</code>)\n"
             "🃏 <code>блэкджек 50</code> · 🚀 <code>краш 50</code> · 🎡 <code>рулетка стол</code> (общий стол)\n"
-            "⚡ <code>апгрейд 100</code> или <code>апгрейд 100 x5</code>: выбери множитель, чем выше, тем меньше шанс\n\n"
+            "⚡ <code>апгрейд 100</code> или <code>апгрейд 100 x5</code>: выбери множитель, чем выше, тем меньше шанс (лимит в сутки: «апгрейд лимит»)\n\n"
             f"Слоты: {pay}\n"
             f"«бонус славБакс» +{DAILY_BONUS} раз в сутки · «топ славБакс»")
 
@@ -47,12 +48,22 @@ def _pct(p):
     return (f"{p * 100:.1f}".rstrip("0").rstrip(".")).replace(".", ",") + "%"
 
 
+def _up_left(uid):
+    """сколько апгрейдов осталось сегодня: (осталось, лимит) или None, если лимита нет / владелец"""
+    from handlers.nickpromo import is_owner_id
+    lim = up_day_limit()
+    if not lim or is_owner_id(uid):
+        return None
+    return max(0, lim - up_used(uid, today())), lim
+
+
 def _up_text(uid, bet):
     rows = "\n".join(f"×{fmt_mult(m).replace('.', ',')} → {int(bet * m)} 💵 · шанс {_pct(up_chance(m))}" for m in UP_MULTS)
     return (f"⚡ <b>АПГРЕЙДЕР</b> · ставка {bet} 💵 · у тебя {chips_of(uid)}\n"
             "Выбери множитель. Если стрелка на колесе попадёт в зелёную зону, получишь ставку × множитель, "
             "если нет, ставка сгорит. Чем выше множитель, тем уже зелёная зона.\n\n" + rows +
-            "\n\nСвой множитель: <code>апгрейд 100 x7</code> (от 1,2 до 50)")
+            "\n\nСвой множитель: <code>апгрейд 100 x7</code> (от 1,2 до 50)" +
+            (f"\nОсталось апгрейдов сегодня: {left[0]} из {left[1]}" if (left := _up_left(uid)) else ""))
 
 
 def _up_kb(uid, bet):
@@ -74,9 +85,13 @@ async def _play(bot, chat, uid, name, game, bet, arg):
         return f"Ставка от {MIN_BET} до {MAX_BET} славБакс", None, True
     if chips_of(uid) < bet:
         return f"Не хватает славБакс: у тебя {chips_of(uid)}. Бонус раз в сутки: «бонус славБакс»", None, True
+    if game == "up" and (ul := _up_left(uid)) and ul[0] <= 0:
+        return f"⚡ Лимит апгрейдера: {ul[1]} в сутки, на сегодня всё. Завтра можно снова", None, True
     left = COOLDOWN - (time.time() - _last.get(uid, 0))
     if left > 0:
         return f"Крупье перемешивает колоду 🃏 Подожди ещё {int(left) + 1} сек.", None, True
+    if game == "up" and parse_mult(arg) is None:       # кривой множитель: ничего не списываем и попытку не тратим
+        return "Множитель от 1,2 до 50, например «апгрейд 100 x5»", None, True
     _last[uid] = time.time()
     chips_add(uid, -bet, name)
     if game == "slots":
@@ -89,9 +104,9 @@ async def _play(bot, chat, uid, name, game, bet, arg):
         res = f"выпало: {side}"
     elif game == "up":
         m = parse_mult(arg)
-        if m is None:
-            chips_add(uid, bet)
-            return "Множитель от 1,2 до 50, например «апгрейд 100 x5»", None, True
+        from handlers.nickpromo import is_owner_id
+        if not is_owner_id(uid):
+            up_count(uid, today())
         ok, chance = upgrade(m)
         mult = m if ok else 0
         up_win = int(bet * m) if ok else 0
@@ -115,6 +130,8 @@ async def _play(bot, chat, uid, name, game, bet, arg):
         out = f"🎉 Выигрыш +{win - bet} (×{mult})" + (" ДЖЕКПОТ!" if mult >= 50 else "")
     txt = (f"{title} · {link(uid, name)}\n<b>{res}</b>\n{out} · ставка {bet}\n"
            f"💵 СлавБакс: {chips_of(uid)}")
+    if game == "up" and (ul := _up_left(uid)):
+        txt += f"\n⚡ Апгрейдов осталось сегодня: {ul[0]} из {ul[1]}"
     info = dict(game=game, bet=bet, mult=mult, arg=arg, chips=chips_of(uid))
     if game == "slots":
         info["reels"] = reels
@@ -315,6 +332,15 @@ async def handle_casino_text(update, context, low, text):
             _busy.discard(me.id)
         if err:
             await reply(update, err)
+        return True
+    if cmd in ("апгрейд", "апгрейдер") and rest and rest[0] == "лимит":
+        from database.state import state_set
+        from handlers.nickpromo import is_owner_id
+        if len(rest) > 1 and rest[1].isdigit() and is_owner_id(me.id):
+            state_set("up_day_limit", rest[1])
+        lim = up_day_limit()
+        extra = "\nМеняет владелец: «апгрейд лимит N» (0 = без лимита)" if is_owner_id(me.id) else ""
+        await reply(update, f"⚡ Лимит апгрейдера: {lim if lim else 'нет'}" + (" на человека в сутки" if lim else "") + extra)
         return True
     if cmd in ("апгрейд", "апгрейдер"):
         try:
