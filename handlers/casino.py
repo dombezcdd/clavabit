@@ -186,11 +186,12 @@ def _typing(bot, chat):
 from services.casino import LAST_MSG as _msgs
 
 
-async def _send_result(bot, chat, reply_to, txt, kb, info, uid=None, edit_id=None):
-    """Результат с анимацией. Если есть прошлое сообщение игрока, меняем его (без спама), иначе шлём новое."""
+async def _send_result(bot, chat, reply_to, txt, kb, info, uid=None, edit_id=None, force_new=False):
+    """Результат с анимацией. Если есть прошлое сообщение игрока, меняем его (без спама), иначе шлём новое.
+    force_new: всегда новое сообщение, ничего старого не трогаем (апгрейд: прошлые результаты и меню остаются)."""
     from telegram import InputMediaAnimation
     key = (chat, uid)
-    edit_id = edit_id or (_msgs.get(key) if uid else None)
+    edit_id = None if force_new else (edit_id or (_msgs.get(key) if uid else None))
     try:                                               # сообщение с идущим блэкджеком не трогаем: там живые кнопки
         from handlers.casino_games import BJ
         g = BJ.get(key)
@@ -382,7 +383,7 @@ async def _run(msg, bot, me, game, bet, arg):
         r = await _play(bot, msg.chat_id, me.id, disp(me), game, bet, arg)
         if len(r) == 3:
             return await msg.reply_text(r[0])
-        await _send_result(bot, msg.chat_id, msg.message_id, r[0], r[1], r[3], uid=me.id)
+        await _send_result(bot, msg.chat_id, msg.message_id, r[0], r[1], r[3], uid=me.id, force_new=(game == "up"))
     finally:
         _busy.discard(me.id)
 
@@ -423,11 +424,8 @@ async def on_casino_btn(update, context):
         if len(r) == 3:
             return await q.answer(r[0], show_alert=True)
         await q.answer("Крутим…")
-        await _send_result(context.bot, q.message.chat_id, None, r[0], r[1], r[3], uid=me.id, edit_id=q.message.message_id)
-        if game == "up" and q.message.text:            # старое текстовое меню множителей убираем
-            try:
-                await q.message.delete()
-            except Exception:
-                pass
+        # кнопка из текстового меню множителей: результат приходит новым сообщением, меню остаётся как было
+        await _send_result(context.bot, q.message.chat_id, None, r[0], r[1], r[3], uid=me.id,
+                           edit_id=q.message.message_id, force_new=bool(game == "up" and q.message.text))
     finally:
         _busy.discard(me.id)
