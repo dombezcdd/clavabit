@@ -4,10 +4,12 @@
 import time
 from datetime import datetime
 
+from telegram.error import TelegramError
+
 from config import ALLOWED, HTML
 from core.helpers import group_only, reply
 from core.logger import log
-from core.ranks import need
+from core.ranks import in_chat, need, rank_of
 from core.utils import disp, esc, link, now, touch
 from database.db import db
 from database.state import state_get, state_set
@@ -16,16 +18,25 @@ from services.stats import week_start
 
 @need("журнал")
 async def cmd_admin_log(update, context):
+    user, chat = update.effective_user, update.effective_chat
+    if chat.id not in ALLOWED or rank_of(user) < 1 or update.effective_message.sender_chat:
+        return
+    if not await in_chat(context.bot, chat.id, user.id):
+        return
     a = list(context.args or [])
-    n = max(1, min(int(a[0]), 40)) if a and a[0].isdigit() else 15
-    rows = db.execute("SELECT * FROM admin_log ORDER BY id DESC LIMIT ?", (n,)).fetchall()
-    if not rows:
-        return await reply(update, "Журнал пока пуст.")
-    lines = [f"📒 <b>Журнал действий</b> (последние {len(rows)})"]
+    n = max(1, min(int(a[0]), 40)) if a and a[0].isascii() and a[0].isdigit() and len(a[0]) <= 3 else 15
+    rows = db.execute("SELECT ts,actor,cmd FROM admin_log WHERE chat_id=? ORDER BY id DESC LIMIT ?",
+                      (chat.id, n)).fetchall()
+    lines = [f"📒 Журнал команд · {chat.title or chat.id}"]
     for r in rows:
         t = datetime.fromtimestamp(r["ts"], now().tzinfo).strftime("%d.%m %H:%M")
-        lines.append(f"{t} · {esc(r['actor_name'])}: {esc(r['text'])}")
-    await reply(update, "\n".join(lines)[:4000])
+        lines.append(f"{t} · ID {r['actor']} · {r['cmd']}")
+    if not rows:
+        lines.append("Журнал пока пуст.")
+    try:
+        await context.bot.send_message(user.id, "\n".join(lines)[:4000], protect_content=True)
+    except TelegramError:
+        await reply(update, "Открой личку с ботом, нажми «Старт» и повтори запрос.")
 
 
 @need("установить приветствие")

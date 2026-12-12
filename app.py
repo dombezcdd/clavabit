@@ -141,6 +141,8 @@ def main():
            .connect_timeout(15).read_timeout(20).write_timeout(20).pool_timeout(10)
            .connection_pool_size(32).get_updates_connect_timeout(15).get_updates_read_timeout(30)
            .post_stop(post_stop).build())
+    from handlers.backgrounds import register as register_backgrounds
+    register_backgrounds(app)
     for name, fn in (
         ("start", cmd_start), ("help", cmd_help), ("id", cmd_id), ("me", cmd_me),
         ("top", cmd_top), ("week", cmd_week), ("month", cmd_month),

@@ -190,6 +190,10 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = msg.text.strip()
     low = text.lower()
 
+    if text and low.split(maxsplit=1)[0] in ("репорт", "жалоба", "report"):
+        set_args(context, text.split()[1:])
+        return await cmd_report(update, context)
+
     from handlers.antispam import check_ladder, handle_antispam_admin
     if is_owner(user):
         from handlers.antichannel import handle_antichannel_admin
@@ -245,11 +249,6 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if mb:
         set_args(context, [mb.group(1)])
         return await cmd_buy(update, context)
-    first = low.split()[0] if low.split() else ""
-    if first in ("репорт", "жалоба", "report") and len(low.split()) <= 12:
-        set_args(context, text.split()[1:])
-        return await cmd_report(update, context)
-
     cmd_low = re.sub(r"\s+@\w{4,32}\s*$", "", low).strip()
     # славБакс = прежние «фишки»: старые команды работают, новые тоже
     cmd_low = re.sub(r"(топ\s+)слав\s?бакс\w*", r"\1фишек", cmd_low)

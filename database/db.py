@@ -28,13 +28,21 @@ CREATE TABLE IF NOT EXISTS msgs(
 CREATE TABLE IF NOT EXISTS state(key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS quest_done(
   day TEXT, user_id INTEGER, qid TEXT, PRIMARY KEY(day, user_id, qid));
+CREATE TABLE IF NOT EXISTS flow_backgrounds(
+  user_id INTEGER PRIMARY KEY, color TEXT NOT NULL, photo BLOB);
 CREATE TABLE IF NOT EXISTS rep_log(
   day TEXT, giver INTEGER, target INTEGER, PRIMARY KEY(day, giver, target));
+CREATE INDEX IF NOT EXISTS flow_votes ON rep_log(target,giver);
 CREATE TABLE IF NOT EXISTS words(
   day TEXT, word TEXT, cnt INTEGER DEFAULT 0, PRIMARY KEY(day, word));
-CREATE TABLE IF NOT EXISTS mutes(
-  user_id INTEGER PRIMARY KEY, name TEXT, until REAL, reason TEXT,
-  by_name TEXT, created REAL);
+-- Старые mutes и warns без chat_id оставляем в архиве. Их чат неизвестен.
+CREATE TABLE IF NOT EXISTS chat_mutes(
+  chat_id INTEGER NOT NULL, user_id INTEGER NOT NULL, name TEXT, until REAL,
+  reason TEXT, by_name TEXT, created REAL, PRIMARY KEY(chat_id,user_id));
+CREATE TABLE IF NOT EXISTS chat_warns(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
+  reason TEXT, by_name TEXT, ts REAL, until REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS chat_warns_member ON chat_warns(chat_id,user_id);
 CREATE TABLE IF NOT EXISTS cmd_access(cmd TEXT PRIMARY KEY, rank INTEGER);
 CREATE TABLE IF NOT EXISTS rp_media(
   id INTEGER PRIMARY KEY AUTOINCREMENT, action TEXT, kind TEXT, file_id TEXT,
@@ -136,6 +144,12 @@ def ensure_admin_log():
 
 
 ensure_admin_log()
+
+# NULL у старых строк: не показывать их ни в одном чате.
+for _table in ("reports", "admin_log"):
+    if not any(r["name"] == "chat_id" for r in db.execute(f"PRAGMA table_info({_table})")):
+        db.execute(f"ALTER TABLE {_table} ADD COLUMN chat_id INTEGER")
+db.commit()
 
 db.executescript("""
 CREATE TABLE IF NOT EXISTS challenge_done(

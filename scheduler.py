@@ -27,7 +27,9 @@ async def tick(app):
     bot = app.bot
     n = now()
     d = n.strftime(FMT)
-    db.execute("DELETE FROM mutes WHERE until<?", (time.time(),))
+    db.execute("DELETE FROM chat_mutes WHERE until<=?", (time.time(),))
+    db.execute("DELETE FROM chat_warns WHERE until<=?", (time.time(),))
+    db.execute("DELETE FROM reports WHERE chat_id IS NOT NULL AND created<?", (time.time() - 30 * 86400,))
     db.commit()
     from handlers.nickpromo import weekly_tick
     from handlers.contest import contest_tick

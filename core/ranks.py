@@ -1,13 +1,12 @@
 # -*- coding: utf-8 -*-
 """Ранги админов, права на команды, декоратор need, журнал админ-действий."""
 
-import sqlite3
 import time
 
-from core.helpers import group_only, reply_user
+from core.helpers import group_only
 from core.logger import log
-from core.utils import disp, is_owner
-from database.db import db, ensure_admin_log
+from core.utils import is_owner
+from database.db import db
 from database.state import state_get
 
 
@@ -96,19 +95,24 @@ LOG_SKIP = {"список мута", "список картинок", "адми�
 
 
 def log_admin(update, key):
+    # Пишем тип команды, без аргументов, содержимого сообщений и имён.
     try:
-        u, m = update.effective_user, update.effective_message
-        txt = (m.text or "")[:200]
-        t = reply_user(update)
-        if t:
-            txt += f"  [→ {disp(t)}]"
-        row = (time.time(), u.id, disp(u), key, txt)
-        try:
-            db.execute("INSERT INTO admin_log(ts,actor,actor_name,cmd,text) VALUES(?,?,?,?,?)", row)
-        except sqlite3.OperationalError:     # старая схема таблицы: чиним и пробуем ещё раз
-            ensure_admin_log()
-            db.execute("INSERT INTO admin_log(ts,actor,actor_name,cmd,text) VALUES(?,?,?,?,?)", row)
-        db.execute("DELETE FROM admin_log WHERE id < (SELECT MAX(id) FROM admin_log) - 500")
+        cid = update.effective_chat.id
+        db.execute("INSERT INTO admin_log(chat_id,ts,actor,cmd) VALUES(?,?,?,?)",
+                   (cid, time.time(), update.effective_user.id, key))
+        db.execute("DELETE FROM admin_log WHERE chat_id=? AND id NOT IN "
+                   "(SELECT id FROM admin_log WHERE chat_id=? ORDER BY id DESC LIMIT 500)", (cid, cid))
         db.commit()
     except Exception:
         log.exception("admin log")
+
+
+async def in_chat(bot, cid, uid):
+    """При неизвестном членстве не выдаём приватные сведения."""
+    from telegram.error import TelegramError
+    try:
+        member = await bot.get_chat_member(cid, uid)
+    except TelegramError:
+        return False
+    return (member.status in ("creator", "administrator", "member")
+            or (member.status == "restricted" and member.is_member))

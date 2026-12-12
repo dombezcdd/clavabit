@@ -40,15 +40,22 @@ async def send_profile(update, context, u):
         return
     if gate:
         return await reply(update, f"⏳ Слишком часто. Попробуйте позже, через {gate} сек")
-    from services.profile import profile_view
+    from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+    from core.logger import log
+    from services.profile_flow import card as flow_card
+
     touch(u)
+    cap = await build_profile(context.bot, urow(u.id))
+    keyboard = None
+    if u.id == update.effective_user.id:
+        button = InlineKeyboardButton("Изменить фон", url=f"https://t.me/{context.bot.username}?start=flow")
+        keyboard = InlineKeyboardMarkup([[button]])
     try:
-        card, cap = await profile_view(context.bot, urow(u.id))
+        card = await flow_card(context.bot, u.id)
     except Exception:
-        card, cap = None, await build_profile(context.bot, urow(u.id))
-    if card is None:
-        return await reply(update, cap)
-    await _send_photo(update.effective_message, card, cap)
+        log.exception("Flow profile")
+        return await reply(update, cap, reply_markup=keyboard)
+    await _send_photo(update.effective_message, card, cap, reply_markup=keyboard)
 
 
 @group_only

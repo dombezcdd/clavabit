@@ -60,8 +60,8 @@ async def cmd_mute(update, context):
         return await reply(update, f"Не вышло: {esc(e)}\n"
                                    "Проверь, что у бота есть право блокировать участников "
                                    "и что это не админ чата.")
-    db.execute("INSERT OR REPLACE INTO mutes(user_id,name,until,reason,by_name,created) "
-               "VALUES(?,?,?,?,?,?)", (uid, name, until, reason, disp(actor), time.time()))
+    db.execute("INSERT OR REPLACE INTO chat_mutes(chat_id,user_id,name,until,reason,by_name,created) "
+               "VALUES(?,?,?,?,?,?,?)", (update.effective_chat.id, uid, name, until, reason, disp(actor), time.time()))
     db.commit()
     await reply(update, f"🔇 {link(uid, name)} в муте на {fmt_minutes(minutes)}."
                         + (f"\nПричина: {esc(reason)}" if reason else ""))
@@ -82,16 +82,15 @@ async def cmd_unmute(update, context):
             update.effective_chat.id, uid, ChatPermissions.all_permissions())
     except Exception as e:
         return await reply(update, f"Не вышло: {esc(e)}")
-    db.execute("DELETE FROM mutes WHERE user_id=?", (uid,))
+    db.execute("DELETE FROM chat_mutes WHERE chat_id=? AND user_id=?", (update.effective_chat.id, uid))
     db.commit()
     await reply(update, f"🔊 {link(uid, name)} размучен.")
 
 
 @need("список мута")
 async def cmd_mutelist(update, context):
-    db.execute("DELETE FROM mutes WHERE until<?", (time.time(),))
-    db.commit()
-    rows = db.execute("SELECT * FROM mutes ORDER BY until").fetchall()
+    rows = db.execute("SELECT * FROM chat_mutes WHERE chat_id=? AND until>? ORDER BY until",
+                      (update.effective_chat.id, time.time())).fetchall()
     if not rows:
         return await reply(update, "Сейчас в муте никого нет 🔊")
     lines = ["🔇 <b>Список мута</b>"]
@@ -114,7 +113,7 @@ async def cmd_ban(update, context):
         return await reply(update, "Нельзя: у этого участника ранг не ниже твоего.")
     try:
         await context.bot.ban_chat_member(update.effective_chat.id, uid)
-        db.execute("DELETE FROM mutes WHERE user_id=?", (uid,))
+        db.execute("DELETE FROM chat_mutes WHERE chat_id=? AND user_id=?", (update.effective_chat.id, uid))
         db.commit()
         await reply(update, f"⛔ {link(uid, name)} забанен.")
     except Exception as e:
@@ -217,15 +216,9 @@ WARN_MUTE_MIN = 1440      # на сутки
 WARN_USAGE = "Формат: «варн @юзернейм причина» или ответом на сообщение: «варн причина»."
 
 
-def _warn_init():
-    db.execute("CREATE TABLE IF NOT EXISTS warns(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, reason TEXT, "
-               "by_name TEXT, ts REAL)")
-    try:
-        db.execute("ALTER TABLE warns ADD COLUMN until REAL")
-    except Exception:
-        pass
-    # просроченные варны сгорают сами
-    db.execute("DELETE FROM warns WHERE until IS NOT NULL AND until<?", (time.time(),))
+def _expire_warns(chat_id):
+    db.execute("DELETE FROM chat_warns WHERE chat_id=? AND until<=?", (chat_id, time.time()))
+    db.commit()
 
 
 def warn_days():
@@ -250,7 +243,8 @@ def _warn_period(rest):
 
 @need("варн")
 async def cmd_warn(update, context):
-    _warn_init()
+    cid = update.effective_chat.id
+    _expire_warns(cid)
     uid, name, rest, err = resolve_target(update, list(context.args or []))
     if err:
         return await reply(update, err)
@@ -261,9 +255,9 @@ async def cmd_warn(update, context):
         return await reply(update, "Нельзя: у этого участника ранг не ниже твоего.")
     period, rest = _warn_period(list(rest))
     reason = " ".join(rest).strip()[:200]
-    db.execute("INSERT INTO warns(user_id, reason, by_name, ts, until) VALUES(?,?,?,?,?)",
-               (uid, reason, disp(actor), time.time(), time.time() + period * 60))
-    n = db.execute("SELECT COUNT(*) c FROM warns WHERE user_id=?", (uid,)).fetchone()["c"]
+    db.execute("INSERT INTO chat_warns(chat_id, user_id, reason, by_name, ts, until) VALUES(?,?,?,?,?,?)",
+               (cid, uid, reason, disp(actor), time.time(), time.time() + period * 60))
+    n = db.execute("SELECT COUNT(*) c FROM chat_warns WHERE chat_id=? AND user_id=?", (cid, uid)).fetchone()["c"]
     db.commit()
     text = f"⚠️ {link(uid, name)} получает варн ({n}/{WARN_LIMIT})." + (f"\nПричина: {esc(reason)}" if reason else "") + f"\n⏳ Сгорит через {fmt_minutes(period)}"
     if n >= WARN_LIMIT:
@@ -271,9 +265,9 @@ async def cmd_warn(update, context):
         try:
             await context.bot.restrict_chat_member(update.effective_chat.id, uid, ChatPermissions.no_permissions(),
                                                    until_date=int(until))
-            db.execute("INSERT OR REPLACE INTO mutes(user_id,name,until,reason,by_name,created) VALUES(?,?,?,?,?,?)",
-                       (uid, name, until, f"{WARN_LIMIT} варна", disp(actor), time.time()))
-            db.execute("DELETE FROM warns WHERE user_id=?", (uid,))
+            db.execute("INSERT OR REPLACE INTO chat_mutes(chat_id,user_id,name,until,reason,by_name,created) VALUES(?,?,?,?,?,?,?)",
+                       (cid, uid, name, until, f"{WARN_LIMIT} варна", disp(actor), time.time()))
+            db.execute("DELETE FROM chat_warns WHERE chat_id=? AND user_id=?", (cid, uid))
             db.commit()
             text += f"\n🔇 {WARN_LIMIT} варна: мут на {fmt_minutes(WARN_MUTE_MIN)}, варны обнулены."
         except Exception as e:
@@ -283,32 +277,34 @@ async def cmd_warn(update, context):
 
 @need("снять варн")
 async def cmd_unwarn(update, context):
-    _warn_init()
+    cid = update.effective_chat.id
+    _expire_warns(cid)
     uid, name, rest, err = resolve_target(update, list(context.args or []))
     if err:
         return await reply(update, err)
     if not uid:
         return await reply(update, why_no_target(update, "Ответь на сообщение участника или укажи @юзернейм: снять варн"))
-    row = db.execute("SELECT id FROM warns WHERE user_id=? ORDER BY id DESC LIMIT 1", (uid,)).fetchone()
+    row = db.execute("SELECT id FROM chat_warns WHERE chat_id=? AND user_id=? ORDER BY id DESC LIMIT 1", (cid, uid)).fetchone()
     if not row:
         return await reply(update, "У этого участника нет варнов.")
     if rest and rest[0].lower() in ("все", "всё", "all"):
-        db.execute("DELETE FROM warns WHERE user_id=?", (uid,))
+        db.execute("DELETE FROM chat_warns WHERE chat_id=? AND user_id=?", (cid, uid))
         db.commit()
         return await reply(update, f"✅ Все варны сняты с {link(uid, name)}.")
-    db.execute("DELETE FROM warns WHERE id=?", (row["id"],))
+    db.execute("DELETE FROM chat_warns WHERE chat_id=? AND id=?", (cid, row["id"]))
     db.commit()
-    n = db.execute("SELECT COUNT(*) c FROM warns WHERE user_id=?", (uid,)).fetchone()["c"]
+    n = db.execute("SELECT COUNT(*) c FROM chat_warns WHERE chat_id=? AND user_id=?", (cid, uid)).fetchone()["c"]
     await reply(update, f"✅ Варн снят с {link(uid, name)}. Осталось: {n}/{WARN_LIMIT}.")
 
 
 @need("варны")
 async def cmd_warns(update, context):
-    _warn_init()
+    cid = update.effective_chat.id
+    _expire_warns(cid)
     uid, name, rest, err = resolve_target(update, list(context.args or []))
     if not uid:
         uid, name = update.effective_user.id, disp(update.effective_user)
-    rows = db.execute("SELECT reason, by_name, ts, until FROM warns WHERE user_id=? ORDER BY id", (uid,)).fetchall()
+    rows = db.execute("SELECT reason, by_name, ts, until FROM chat_warns WHERE chat_id=? AND user_id=? ORDER BY id", (cid, uid)).fetchall()
     if not rows:
         return await reply(update, f"У {link(uid, name)} нет варнов.")
     lines = [f"⚠️ <b>Варны {link(uid, name)}</b>: {len(rows)}/{WARN_LIMIT}"]

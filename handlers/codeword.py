@@ -203,27 +203,12 @@ async def on_cw_btn(update, context):
     await q.answer("Готово" if not gifts else None)
 
 
-async def _dbg(context, text):
-    """Короткое сообщение владельцу в личку (диагностика)."""
-    try:
-        from config import OWNER_ID
-        oid = str(OWNER_ID) if str(OWNER_ID).isdigit() else (state_get("owner_id") or "")
-        if str(oid).isdigit():
-            await context.bot.send_message(int(oid), text)
-    except Exception:
-        pass
-
-
 async def on_business_message(update, context):
     """Сообщение в личке владельца (через Telegram Business). Реагирует на кодовое слово."""
     bm = getattr(update, "business_message", None)
     if not bm or not bm.text or not bm.from_user or bm.from_user.is_bot:
         return
-    log.info("business_message from %s: %r", bm.from_user.id, bm.text[:40])
     c = cfg()
-    if c["word"] and c["word"] in bm.text.lower():
-        await _dbg(context, f"👀 Слово «{c['word']}» от {bm.from_user.full_name} ({bm.from_user.id}). "
-                            f"{'Включено' if c['on'] else 'ВЫКЛЮЧЕНО'}, подарок: {c['gift'] or 'не выбран'}")
     if not c["on"] or not c["word"] or not c["gift"]:
         return
     if c["word"] not in bm.text.lower():
@@ -241,7 +226,7 @@ async def on_business_message(update, context):
             if str(getattr(m.status, 'value', m.status)) not in ('member', 'administrator', 'creator'):
                 return
         except Exception as ex:
-            log.warning("codeword sub check: %r", ex)
+            log.warning("codeword sub check: %s", type(ex).__name__)
             return
     c["seen"] += 1
     save(c)
@@ -252,7 +237,7 @@ async def on_business_message(update, context):
             try:
                 await _pay_from_owner(context.bot, bm.business_connection_id, c["gift"])
             except Exception as ex:          # Telegram пока ограничил бизнес-ботам звёзды — платим с баланса бота
-                log.warning("business stars transfer failed: %r", ex)
+                log.warning("business stars transfer failed: %s", type(ex).__name__)
         await context.bot.send_gift(user_id=uid, gift_id=c["gift"], text=c.get("text") or None)
         db.execute("INSERT OR IGNORE INTO codeword_sent(user_id, word) VALUES(?,?)", (uid, c["word"]))
         db.commit()
@@ -262,9 +247,9 @@ async def on_business_message(update, context):
         except Exception:
             pass
     except Exception as ex:
-        log.error("codeword gift failed: %r", ex)
+        log.error("codeword gift failed: %s", type(ex).__name__)
         try:
             from config import OWNER_ID as O
-            await context.bot.send_message(O, f"⚠️ Не получилось отправить подарок пользователю {uid}: {ex}")
+            await context.bot.send_message(O, "⚠️ Не получилось отправить подарок по кодовому слову.")
         except Exception:
             pass
