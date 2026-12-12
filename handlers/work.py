@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Работа: поиск, смены, задания и увольнение."""
 
+import asyncio
 import random
 import time
 
@@ -8,6 +9,7 @@ from telegram import InlineKeyboardButton
 
 from core.durations import fmt_minutes
 from core.helpers import reply
+from core.logger import log
 from core.utils import disp, esc, link, today, urow
 from database.db import db
 from handlers.common import life_send, own_kb
@@ -24,6 +26,7 @@ from services.relations import pair_of, spark_add
 
 
 JOBS_PER_PAGE = 6
+_work_render = asyncio.Semaphore(1)
 
 
 def jobs_page(uid, page=0):
@@ -106,6 +109,7 @@ async def life_work(update, context):
     job = row["job"]
     n = random.randint(100, 999)
     kind, answer, target, extra = "word", "", 0, ""
+    q = ""
     if job in DELIVER:
         others = db.execute("SELECT * FROM users WHERE user_id!=? AND last_seen>? ORDER BY RANDOM() LIMIT 1",
                             (me.id, time.time() - 3 * 86400)).fetchone()
@@ -157,8 +161,25 @@ async def life_work(update, context):
         hint += banner(me.id)
     except Exception:
         pass
-    await life_send(update, context, f"{link(me.id, disp(me))}, новое задание!\n{text}{hint}", key="раб:" + job,
-                    api="thumbsup", gif=JOB_GIF.get(job), kb=kb)
+    caption = f"{link(me.id, disp(me))}, новое задание!\n{text}{hint}"
+    # Для примера на карточку попадает только вопрос. Ответ хранится в job_tasks.
+    prompt = q if kind == "math" else answer if kind == "word" else text
+    try:
+        from handlers.finance import _send_photo
+        from services.profile_flow import background
+        from services.work_card import work_card
+
+        shifts = row["job_shifts"] or 0
+        async with _work_render:
+            card = await asyncio.to_thread(
+                work_card, job=name, person="@" + me.username if me.username else disp(me),
+                shifts=shifts, rank=career_title(shifts), promotion=career_next(shifts),
+                minutes=TASK_MIN, kind=kind, prompt=prompt, background=background(me.id),
+            )
+    except Exception:
+        log.exception("Не удалось создать карточку смены Flow")
+        return await reply(update, caption, reply_markup=kb)
+    await _send_photo(update.effective_message, card, caption, reply_markup=kb)
 
 
 async def finish_task(bot, chat_id, uid, reply_to=None, mult=1.0, score=None):

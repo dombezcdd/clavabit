@@ -134,7 +134,7 @@ def _shape(canvas, kind, x, y):
     canvas.paste(icon, (x-r, y-r), icon)
 
 
-def render(info, avatar=None, theme="386EF3", photo=None):
+def flow_canvas(theme, photo):
     if not re.fullmatch(r"[a-fA-F0-9]{6}", theme):
         theme = "386EF3"
     im = Image.new("RGB", SIZE, DARK)
@@ -149,19 +149,38 @@ def render(info, avatar=None, theme="386EF3", photo=None):
     if not photo:
         im.paste(_wave(theme), (0, 0))
     draw = ImageDraw.Draw(im)
-
-    def label(x, y, text, size, color=WHITE, weight="Regular", anchor="ls"):
-        draw.text((x, y), text, fill=color, font=_font(size, weight), anchor=anchor)
-
-    name = info["name"] or "Игрок"
-    _avatar(im, avatar, name[0].upper()[:1])
     bx = 706
     if photo:
         draw.rounded_rectangle((688, 42, 866, 91), 24, fill=DARK)
     for i in range(3):
         x = bx + i * 10
         draw.polygon([(x, 76), (x+7, 58), (x+14, 58), (x+7, 76)], fill=WHITE)
-    label(bx+43, 75, "clavabit", 24, WHITE, "ExtraBold")
+    draw.text((bx+43, 75), "clavabit", font=_font(24, "ExtraBold"), fill=WHITE, anchor="ls")
+    return im
+
+
+def progress_bar(draw, pct):
+    draw.rounded_rectangle((58, 434, 941, 443), 5, fill="#293146")
+    if pct:
+        draw.rounded_rectangle((58, 434, 58+max(2, round(883*pct)), 443), 5, fill="#85b1ff")
+
+
+def jpeg(im):
+    buf = BytesIO()
+    im.save(buf, "JPEG", quality=88, subsampling=0)
+    buf.seek(0)
+    return buf
+
+
+def render(info, avatar=None, theme="386EF3", photo=None):
+    im = flow_canvas(theme, photo)
+    draw = ImageDraw.Draw(im)
+
+    def label(x, y, text, size, color=WHITE, weight="Regular", anchor="ls"):
+        draw.text((x, y), text, fill=color, font=_font(size, weight), anchor=anchor)
+
+    name = info["name"] or "Игрок"
+    _avatar(im, avatar, name[0].upper()[:1])
     name, f = _fit(name, 88, 585 if info["owner"] else 640, "ExtraBold", 42)
     draw.text((52, 274), name, font=f, anchor="ls", fill=WHITE, stroke_width=int(bool(photo)), stroke_fill=DARK)
     if info["owner"]:
@@ -172,9 +191,7 @@ def render(info, avatar=None, theme="386EF3", photo=None):
     pct = max(0, min(1, info["progress"]))
     label(58, 410, f"Уровень {info['level']}", 23, WHITE, "Bold")
     label(940, 410, f"{int(pct*100)}%", 23, WHITE, "Bold", "rs")
-    draw.rounded_rectangle((58, 434, 941, 443), 5, fill="#293146")
-    if pct:
-        draw.rounded_rectangle((58, 434, 58+max(2, round(883*pct)), 443), 5, fill="#85b1ff")
+    progress_bar(draw, pct)
     rep = info["rep"]
     count = info["voters"]
     stats = [(57, 237, "Репутация", f"{rep:+d}" if rep else "0", f"Оценили: {count}"),
@@ -187,7 +204,4 @@ def render(info, avatar=None, theme="386EF3", photo=None):
         draw.text((x-2, 585), value, font=f, fill=WHITE, anchor="ls")
         label(x, 625, desc, 18, GRAY)
     _shape(im, "heart", 204, 516)
-    buf = BytesIO()
-    im.save(buf, "JPEG", quality=88, subsampling=0)
-    buf.seek(0)
-    return buf
+    return jpeg(im)
