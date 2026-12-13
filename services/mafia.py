@@ -1,42 +1,37 @@
-# -*- coding: utf-8 -*-
-"""Мафия: движок игры (чистый Python, без Telegram). Роли, ночь, голосование, победа."""
-
+"""Движок мафии. Все проверки одинаковы для кнопок и для расчёта ночи."""
 import random
 
 MIN_PLAYERS, MAX_PLAYERS = 5, 12
-
-# ключ: (название, эмодзи, команда, описание способности)
 ROLES = {
-    "mafia":  ("Мафия", "🔫", "mafia", "Каждую ночь вместе с командой выбираешь жертву. Днём притворяйся мирным."),
-    "don":    ("Дон мафии", "🎩", "mafia", "Глава мафии. Комиссар видит тебя как мирного жителя."),
-    "jason":  ("Джейсон Вурхис", "🪓", "solo", "Маньяк-одиночка. Убиваешь каждую ночь, доктор тебя не остановит. "
-                                               "Первое линчевание не убьёт тебя, но выдаст. Победа: остаться последним."),
-    "freddy": ("Фредди Крюгер", "😈", "solo", "Убийца снов. Каждую ночь усыпляешь одного: он теряет ночное действие. "
-                                              "Две ночи подряд одного и того же — кошмар убивает. Победа: остаться последним."),
-    "comm":   ("Комиссар", "🕵️", "town", "Каждую ночь проверяешь одного игрока: мафия, убийца или мирный."),
-    "doc":    ("Доктор", "💉", "town", "Каждую ночь лечишь одного от пули мафии (себя — один раз). От Джейсона не спасёшь."),
-    "beauty": ("Красотка", "💃", "town", "Каждую ночь отвлекаешь одного игрока: он не сможет действовать."),
-    "witch":  ("Ведьма", "🧙", "town", "Одно зелье спасения и одно зелье яда на всю игру."),
-    "hunter": ("Охотник", "🏹", "town", "Если тебя убьют или повесят, ты успеваешь выстрелить в любого."),
-    "civ":    ("Мирный житель", "🙂", "town", "Ночью спишь, днём ищешь мафию и голосуешь."),
+    "mafia": ("Мафия", "🎭", "mafia", "Ночью выбери цель вместе с командой. Днём постарайся не выдать себя."),
+    "lawyer": ("Адвокат", "⚖️", "mafia", "Скрой союзника или себя от проверки. Если остался один в команде, действуй за мафию."),
+    "maniac": ("Маньяк", "🌑", "solo", "Каждую ночь выбирай одну цель. Победи, оставшись один или вдвоём с мирным."),
+    "dream": ("Кошмар", "🌘", "solo", "Лиши игрока хода. Две ночи подряд у одной цели — она выбывает, если её не спасут."),
+    "comm": ("Комиссар", "🔎", "town", "Выбери одно действие за ночь. Проверь сторону игрока или сделай выстрел."),
+    "doc": ("Доктор", "💉", "town", "Защити одного игрока от всех ночных атак. Себя можно лечить один раз. Нельзя лечить одного и того же две ночи подряд."),
+    "beauty": ("Любовница", "💋", "town", "Выбери игрока, который пропустит ночной ход. Его команда сможет действовать без него."),
+    "sgt": ("Сержант", "🎖", "town", "Если комиссар выбывает, ты занимаешь его место и получаешь его способности."),
+    "immortal": ("Бессмертный", "✨", "town", "Переживи первое ночное покушение. Спасение доктором сохраняет твою защиту. Только для VIP."),
+    "witch": ("Ведьма", "🧪", "town", "Одно зелье спасения от мафии и одно зелье яда за всю игру."),
+    "hunter": ("Охотник", "🏹", "town", "При выбывании у тебя есть 30 секунд на последний ход. Исключение за неактивность не даёт хода."),
+    "civ": ("Мирный житель", "🏡", "town", "Обсуждай события с другими игроками и голосуй днём. Ночью ты спишь."),
 }
-NIGHT_ROLES = {"mafia", "don", "jason", "freddy", "comm", "doc", "beauty", "witch"}
+ACTIONS = {"mafia": {"k"}, "maniac": {"j"}, "comm": {"c", "shot"}, "beauty": {"b"},
+           "doc": {"d"}, "dream": {"f"}, "lawyer": {"hide"}, "witch": {"wp", "ws", "wn"}}
 KILL_TEXT = {
-    "mafia": "🔫 Выстрелы в темноте: {n} ({r}) не пережил(а) ночь.",
-    "jason": "🪓 Ночью слышали цепь и топор… {n} ({r}) найден(а) мёртвым(ой). Это Вурхис.",
-    "nightmare": "😈 {n} ({r}) не проснулся(ась). Кошмар оказался смертельным.",
-    "poison": "🧪 {n} ({r}) отравлен(а) зельем.",
-    "lynch": "⚖️ Город повесил {n} ({r}).",
-    "hunter": "🏹 Предсмертный выстрел охотника сразил {n} ({r}).",
+    "mafia": "🎭 Цель мафии — {n} ({r}).",
+    "maniac": "🌑 Маньяк выбрал {n} ({r}).",
+    "nightmare": "🌘 Из-за кошмара выбыл игрок {n} ({r}).",
+    "poison": "🧪 Зелье ведьмы вывело из игры {n} ({r}).",
+    "comm": "🔎 По решению комиссара выбыл игрок {n} ({r}).",
+    "lynch": "⚖️ Город исключил {n} ({r}).",
+    "hunter": "🏹 Последний ход охотника вывел из игры {n} ({r}).",
 }
 
 
 def assign_roles(n, horror=True):
-    order = ["mafia", "comm", "doc", "civ", "civ", "beauty", "jason" if horror else "civ", "don", "witch",
-             "freddy" if horror else "civ", "hunter", "mafia"]
-    roles = order[:n]
-    while len(roles) < n:
-        roles.append("civ")
+    roles = ["mafia", "comm", "doc", "civ", "civ", "beauty", "maniac", "lawyer",
+             "sgt", "dream" if horror else "civ", "witch", "hunter"][:n]
     random.shuffle(roles)
     return roles
 
@@ -44,10 +39,10 @@ def assign_roles(n, horror=True):
 class Player:
     def __init__(self, uid, name, role="civ"):
         self.uid, self.name, self.role, self.alive = uid, name, role, True
-        self.doc_self = False           # доктор уже лечил себя
-        self.heal_used = False          # ведьма: зелье спасения
-        self.poison_used = False        # ведьма: зелье яда
-        self.spared = False             # Джейсон: пережил первое линчевание
+        self.doc_self = self.heal_used = self.poison_used = self.spared = False
+        self.last_patient = None
+        self.missed = 0
+        self.afk = False
 
     @property
     def team(self):
@@ -62,20 +57,15 @@ class Game:
     def __init__(self, gid, chat_id, host, host_name):
         self.gid, self.chat_id, self.host = gid, chat_id, host
         self.players = {host: Player(host, host_name)}
-        self.phase = "lobby"
-        self.horror = True
-        self.day = 0
-        self.actions = {}              # ночные действия: uid -> (код, цель)
-        self.votes = {}                # дневные голоса: uid -> цель или 0 (воздержался)
-        self.dream_prev = None         # кого Фредди усыплял прошлой ночью
-        self.msg_id = None
-        self.task = None
+        self.phase, self.day, self.horror = "lobby", 0, True
+        self.actions, self.votes = {}, {}
+        self.dream_prev = self.msg_id = self.task = None
         self.started_at = 0.0
-        self.hunter_pending = []
-        self.hunter_choice = {}
+        self.hunter_pending, self.hunter_choice = [], {}
         self.night_ev = self.vote_ev = self.hunter_ev = None
+        self.active, self.saved = set(), set()
+        self.promoted = []
 
-    # ---------- состав ----------
     def add(self, uid, name):
         if self.phase != "lobby" or uid in self.players or len(self.players) >= MAX_PLAYERS:
             return False
@@ -88,12 +78,16 @@ class Game:
             return True
         return False
 
-    def start(self):
+    def start(self, vip_ids=()):
         roles = assign_roles(len(self.players), self.horror)
+        eligible = [i for i, uid in enumerate(self.players) if uid in vip_ids]
+        if eligible:
+            index = random.choice(eligible)
+            ordinary = roles.index("civ")
+            roles[ordinary], roles[index] = roles[index], "immortal"
         for p, r in zip(self.players.values(), roles):
             p.role = r
-        self.phase = "night"
-        self.day = 1
+        self.phase, self.day = "night", 1
 
     def alive(self):
         return [p for p in self.players.values() if p.alive]
@@ -107,159 +101,166 @@ class Game:
     def mafia_team(self):
         return [p for p in self.alive() if p.team == "mafia"]
 
-    # ---------- кто должен действовать ночью ----------
+    def codes(self, p):
+        if p.role == "lawyer" and not self.by_role("mafia"):
+            return {"k"}
+        if p.role == "witch":
+            return ({"wp"} if not p.poison_used else set()) | ({"ws"} if not p.heal_used else set())
+        return ACTIONS.get(p.role, set())
+
     def night_actors(self):
-        out = []
-        for p in self.alive():
-            if p.role in NIGHT_ROLES:
-                if p.role == "witch" and p.heal_used and p.poison_used:
-                    continue
-                out.append(p.uid)
-        return out
+        return [p.uid for p in self.alive() if self.codes(p)]
 
     def targets_for(self, p):
-        """Список допустимых целей ночью для роли."""
-        ids = self.alive_ids()
-        if p.role in ("mafia", "don"):
-            return [u for u in ids if self.players[u].team != "mafia"]
-        if p.role in ("jason", "freddy", "comm", "beauty"):
-            return [u for u in ids if u != p.uid]
+        if self.codes(p) == {"k"}:
+            return [a.uid for a in self.alive() if a.team != "mafia"]
+        if p.role == "lawyer":
+            return [a.uid for a in self.mafia_team()]
         if p.role == "doc":
-            return [u for u in ids if u != p.uid or not p.doc_self]
-        if p.role == "witch":
-            return [u for u in ids if u != p.uid]
-        return []
+            return [u for u in self.alive_ids() if u != p.last_patient and (u != p.uid or not p.doc_self)]
+        return [u for u in self.alive_ids() if u != p.uid]
 
     def set_action(self, uid, code, target):
-        if self.phase != "night" or uid not in self.players or not self.players[uid].alive:
+        p = self.players.get(uid)
+        if self.phase != "night" or not p or not p.alive or uid in self.actions or not self.codes(p):
             return False
-        p = self.players[uid]
-        if code in ("k", "j", "f", "c", "d", "b", "wp"):
-            if target not in self.targets_for(p):
+        if code != "wn" and code not in self.codes(p):
+            return False
+        if code in ("ws", "wn"):
+            if target != 0:
                 return False
+        elif target not in self.targets_for(p):
+            return False
         self.actions[uid] = (code, target)
+        self.active.add(uid)
         return True
 
-    # ---------- итог ночи ----------
     def resolve_night(self):
-        """-> dict(deaths=[(uid, cause)], checks={uid: текст}, notes=[...])"""
-        A = self.actions
-        blocked, notes, checks = set(), [], {}
-        for uid, (code, tg) in A.items():                       # красотка
-            if code == "b" and self.players[uid].alive:
-                blocked.add(tg)
-        deaths = []
-        dream_now = None
-        for uid, (code, tg) in A.items():                       # фредди
+        self.phase = "dawn"
+        actions, self.actions = self.actions, {}
+        blocked = {t for c, t in actions.values() if c == "b"}
+        attacks, checks, notes = [], {}, []
+        dream = None
+        for uid, (code, target) in actions.items():
             if code == "f" and uid not in blocked:
-                dream_now = tg
-                blocked.add(tg)
-                if self.dream_prev == tg:
-                    deaths.append((tg, "nightmare"))
-        self.dream_prev = dream_now
-        votes = {}
-        for uid, (code, tg) in A.items():                       # мафия
-            if code == "k" and uid not in blocked:
-                votes[tg] = votes.get(tg, 0) + 1
-        mafia_victim = None
+                dream = target
+                blocked.add(target)
+                if self.dream_prev == target:
+                    attacks.append((target, "nightmare"))
+        self.dream_prev = dream
+        for uid in blocked:
+            checks[uid] = "Этой ночью тебя отвлекли. Ход не сработал."
+        moves = {u: a for u, a in actions.items() if u not in blocked}
+        hidden = {t for c, t in moves.values() if c == "hide"}
+        self.saved.clear()
+        for p in self.by_role("doc"):
+            code, target = moves.get(p.uid, ("", None))
+            p.last_patient = target if code == "d" else None
+            if code == "d":
+                self.saved.add(target)
+                p.doc_self |= p.uid == target
+        votes = [t for c, t in moves.values() if c == "k"]
+        victim = None
         if votes:
-            top = max(votes.values())
-            mafia_victim = random.choice([t for t, v in votes.items() if v == top])
-        saved = set()
-        for uid, (code, tg) in A.items():                       # доктор
-            if code == "d" and uid not in blocked:
-                saved.add(tg)
-                if tg == uid:
-                    self.players[uid].doc_self = True
-        for uid, (code, tg) in A.items():                       # ведьма
-            if uid in blocked:
-                continue
-            w = self.players[uid]
-            if code == "ws" and not w.heal_used and mafia_victim is not None:
-                saved.add(mafia_victim)
-                w.heal_used = True
-            elif code == "wp" and not w.poison_used:
-                w.poison_used = True
-                deaths.append((tg, "poison"))
-        if mafia_victim is not None and mafia_victim not in saved:
-            deaths.append((mafia_victim, "mafia"))
-        elif mafia_victim is not None:
-            notes.append("saved")
-        for uid, (code, tg) in A.items():                       # джейсон
-            if code == "j" and uid not in blocked:
-                deaths.append((tg, "jason"))
-        for uid, (code, tg) in A.items():                       # комиссар
-            if code == "c":
-                if uid in blocked:
-                    checks[uid] = "😴 Тебя отвлекли этой ночью, проверка не удалась."
-                else:
-                    r = self.players[tg].role
-                    verdict = ("🔫 МАФИЯ" if r == "mafia" else "🪓 ОПАСНЫЙ УБИЙЦА" if r in ("jason", "freddy")
-                               else "🙂 мирный (не мафия)")
-                    checks[uid] = f"🕵️ Проверка: {self.players[tg].name} — {verdict}"
-        final, seen = [], set()
-        for uid, cause in deaths:
-            if uid in seen or not self.players[uid].alive:
-                continue
-            seen.add(uid)
-            self.players[uid].alive = False
-            final.append((uid, cause))
-        self.actions = {}
-        return {"deaths": final, "checks": checks, "notes": notes, "blocked": blocked}
+            top = max(votes.count(t) for t in votes)
+            victim = random.choice([t for t in set(votes) if votes.count(t) == top])
+        witch_save = False
+        for uid, (code, target) in moves.items():
+            if code == "ws" and victim is not None:
+                self.players[uid].heal_used = witch_save = True
+                notes.append("saved")
+            elif code == "wp":
+                self.players[uid].poison_used = True
+                attacks.append((target, "poison"))
+            elif code in ("j", "shot"):
+                attacks.append((target, "maniac" if code == "j" else "comm"))
+            elif code == "c":
+                p = self.players[target]
+                team = "town" if target in hidden else p.team
+                side = {"mafia": "мафия", "town": "город", "solo": "одиночка"}[team]
+                checks[uid] = f"Проверка игрока {p.name} — {side}."
+        if victim is not None and not witch_save:
+            attacks.append((victim, "mafia"))
+        deaths, protected = [], set(self.saved)
+        for target, cause in attacks:
+            p = self.players[target]
+            if target in protected:
+                notes.append("saved")
+            elif p.role == "immortal" and not p.spared:
+                p.spared = True
+                protected.add(target)
+                checks[target] = "Ночная защита сработала. Больше её нет."
+                notes.append("saved")
+            elif self.kill(target):
+                deaths.append((target, cause))
+        for uid, (code, target) in moves.items():
+            if code == "shot":
+                checks[uid] = ("Выстрел засчитан, но цель защищена." if target in protected
+                               else "Выстрел засчитан. Цель выбыла.")
+        self.saved = protected
+        return {"deaths": deaths, "checks": checks, "notes": notes, "blocked": blocked}
 
-    # ---------- голосование ----------
     def set_vote(self, uid, target):
-        if self.phase != "vote" or uid not in self.players or not self.players[uid].alive:
+        if self.phase != "vote" or uid not in self.alive_ids() or uid in self.votes:
             return False
-        if target and (target not in self.players or not self.players[target].alive or target == uid):
+        if target != 0 and (target not in self.alive_ids() or target == uid):
             return False
         self.votes[uid] = target
+        self.active.add(uid)
         return True
 
     def resolve_vote(self):
-        """-> (повешенный uid или None, джейсон_выжил: uid или None)"""
+        self.phase = "evening"
         tally = {}
         for v in self.votes.values():
             if v:
                 tally[v] = tally.get(v, 0) + 1
         self.votes = {}
         if not tally:
-            return None, None
+            return None
         top = max(tally.values())
         leaders = [u for u, c in tally.items() if c == top]
-        if len(leaders) > 1:
-            return None, None
-        u = leaders[0]
-        p = self.players[u]
-        if p.role == "jason" and not p.spared:
-            p.spared = True
-            return None, u
-        p.alive = False
-        return u, None
+        if len(leaders) != 1:
+            return None
+        self.kill(leaders[0])
+        return leaders[0]
+
+    def remove_idle(self):
+        removed = []
+        for p in self.alive():
+            p.missed = 0 if p.uid in self.active else p.missed + 1
+            if p.missed >= 2:
+                p.afk = True
+                self.kill(p.uid)
+                removed.append(p.uid)
+        self.active.clear()
+        return removed
 
     def kill(self, uid):
-        if self.players[uid].alive:
-            self.players[uid].alive = False
-            return True
-        return False
+        p = self.players[uid]
+        if not p.alive:
+            return False
+        p.alive = False
+        if p.role == "comm":
+            for deputy in self.by_role("sgt"):
+                deputy.role = "comm"
+                self.promoted.append(deputy.uid)
+        return True
 
-    # ---------- победа ----------
     def winner(self):
-        al = self.alive()
-        m = sum(1 for p in al if p.team == "mafia")
-        s = sum(1 for p in al if p.team == "solo")
-        t = len(al) - m - s
-        if m == 0 and s == 0:
+        alive = self.alive()
+        if not alive:
+            return "draw"
+        m = len(self.mafia_team())
+        s = sum(p.team == "solo" for p in alive)
+        if not m and not s:
             return "town"
-        if s and m == 0 and (t == 0 or len(al) <= 2):
+        if not m and s == 1 and len(alive) <= 2:
             return "solo"
-        if m and m >= t + s and s == 0:
-            return "mafia"
-        if m and s == 0 and t == 0:
+        if m and not s and 2 * m >= len(alive):
             return "mafia"
         return None
 
     def winners(self, side):
-        if side == "solo":
-            return [p.uid for p in self.alive() if p.team == "solo"]
-        return [p.uid for p in self.players.values() if p.team == side or (side == "town" and p.team == "town")]
+        return [p.uid for p in self.players.values()
+                if not p.afk and p.team == side and (side != "solo" or p.alive)]

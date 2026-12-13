@@ -18,7 +18,9 @@ from handlers.basic import cmd_help
 from handlers.chat_admin import cmd_admin_log, cmd_rules, cmd_set_rules, cmd_set_welcome, cmd_weekstat
 from handlers.duel import cmd_duel, cmd_rps
 from handlers.clans import handle_clan_text
-from handlers.mafia import handle_mafia_text
+from handlers.mafia import handle_mafia_text, last_word, mark_active
+from handlers.chat_activity import handle_activity
+from services.chat_activity import record as record_activity
 from handlers.casino import handle_casino_text
 from handlers.live import handle_live_text
 from handlers.vip import handle_vip_text
@@ -206,6 +208,10 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     if await check_ladder(update, context):
         return
+    if low == "последнее слово" or low.startswith("последнее слово "):
+        return await last_word(update, text)
+    if await handle_activity(update, context, low):
+        return
     from handlers.fine import handle_fine_text
     if await handle_fine_text(update, context, low, text):
         return
@@ -377,6 +383,9 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     is_reply = bool(msg.reply_to_message and msg.reply_to_message.from_user
                     and msg.reply_to_message.from_user.id != user.id
                     and not msg.reply_to_message.from_user.is_bot)
+    if not msg.sender_chat and not msg.via_bot:
+        mark_active(chat.id, user.id)
+        record_activity(chat.id, user.id, msg.message_id, text, int(msg.date.timestamp()))
     events = add_counted(user.id, msg.message_id, is_reply, text)
     if events is not None and len(text.split()) >= 5:
         from services.xp import bump

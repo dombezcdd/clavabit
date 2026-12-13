@@ -31,10 +31,11 @@ async def tick(app):
     db.execute("DELETE FROM chat_warns WHERE until<=?", (time.time(),))
     db.execute("DELETE FROM reports WHERE chat_id IS NOT NULL AND created<?", (time.time() - 30 * 86400,))
     db.commit()
+    from handlers.chat_activity import activity_tick
     from handlers.nickpromo import weekly_tick
     from handlers.contest import contest_tick
     from handlers.crypto import crypto_tick
-    for sub in (monopoly_tick, clan_tick, court_tick, bday_tick, stocks_tick, weekly_tick, contest_tick, crypto_tick):
+    for sub in (activity_tick, monopoly_tick, clan_tick, court_tick, bday_tick, stocks_tick, weekly_tick, contest_tick, crypto_tick):
         try:                                   # сбой одной части не должен ронять остальной планировщик
             await sub(bot)
         except Exception:
@@ -102,7 +103,7 @@ async def scheduler(app):
 GAMETIP_MIN = 30
 GAME_TIPS = (
     "❌⭕ Крестики-нолики: ответь «крестики» на сообщение соперника. Победа даёт игровые очки",
-    "🕵️ Соберите мафию! Напиши «мафия», нужно от 5 игроков. Есть даже роли из хорроров",
+    "🕵️ Соберите мафию! Напиши «мафия», нужно от 5 игроков. Роли приходят в личку. Правила — «мафия правила»",
     "🔫 Дуэль на выстрелах: «дуэль» ответом на сообщение соперника. Ходы скрытые, побеждает хитрейший",
     "✊ Камень-ножницы-бумага: вызови кого-нибудь на «кнб» ответом на его сообщение",
     "🎰 Скучно? «казино»: слоты, рулетка и монетка на славБакс. Бонус славБакс раз в сутки: «бонус славБакс»",

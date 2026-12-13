@@ -18,6 +18,7 @@ from handlers.dates_gifts import on_date_btn, on_gift_btn
 from handlers.duel import cmd_duel, on_challenge_btn
 from handlers.clans import on_clan_btn
 from handlers.mafia import on_mafia_btn
+from handlers.chat_activity import on_talk_btn
 from handlers.casino import on_casino_btn
 from handlers.live import on_live_btn
 from handlers.admin import on_admin_btn
@@ -65,6 +66,8 @@ for _stream in (sys.stdout, sys.stderr):   # line_buffering: строки сра
 async def post_init(app):
     from services.business import init_business
     init_business()
+    from services.chat_activity import setup as setup_activity
+    setup_activity()
     me = await app.bot.get_me()
     try:
         from services.premoji import setup as premoji_setup
@@ -177,6 +180,7 @@ def main():
     app.add_handler(CallbackQueryHandler(on_mono_btn, pattern=r"^mono:"))
     app.add_handler(CallbackQueryHandler(on_market_btn, pattern=r"^mk:"))
     app.add_handler(CallbackQueryHandler(on_clan_btn, pattern=r"^cl:"))
+    app.add_handler(CallbackQueryHandler(on_talk_btn, pattern=r"^talk:"))
     app.add_handler(CallbackQueryHandler(on_mafia_btn, pattern=r"^maf:"))
     app.add_handler(CallbackQueryHandler(on_casino_btn, pattern=r"^cas:"))
     app.add_handler(CallbackQueryHandler(on_live_btn, pattern=r"^lv:"))

@@ -3,6 +3,8 @@
 
 import asyncio
 import time
+from database.db import db
+from services.vip import is_vip
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.error import BadRequest, Forbidden
@@ -11,15 +13,31 @@ from config import ALLOWED, HTML
 from core.helpers import reply
 from core.logger import log
 from core.ranks import has_rank
-from core.utils import disp, esc, link, touch, today
+from core.utils import disp, esc, link, touch
+from database.state import state_get
 from handlers.finance import _send_photo
 from services.mafia import (KILL_TEXT, MAX_PLAYERS, MIN_PLAYERS, ROLES, Game)
 from services.mafia_cards import end_card, phase_card, role_card
 
 NIGHT_SEC, DISC_SEC, VOTE_SEC, HUNTER_SEC, LOBBY_SEC = 60, 75, 40, 30, 300
 GAMES, CHAT_GAME = {}, {}
-_next = [1]
+_next = [time.time_ns() // 1000000]
 B = InlineKeyboardButton
+_render_slot = asyncio.Semaphore(1)
+
+
+async def _card(target, factory, caption, reply_markup=None, key=None):
+    # Не рисуем повторно, если Telegram уже хранит эту карточку.
+    if key and state_get("fid_" + key):
+        return await _send_photo(target, factory, caption, reply_markup=reply_markup, key=key)
+    try:
+        async with _render_slot:
+            data = await asyncio.to_thread(factory)
+    except Exception:
+        log.exception("Мафия: карточка")
+        bot, uid = target
+        return await bot.send_message(uid, caption, parse_mode=HTML, reply_markup=reply_markup)
+    return await _send_photo(target, data, caption, reply_markup=reply_markup, key=key)
 
 
 def _kb(rows):
@@ -37,7 +55,7 @@ def _short(name):
 async def dm(bot, uid, text, kb=None, photo=None, pkey=None):
     try:
         if photo is not None:
-            await _send_photo((bot, uid), photo, text, reply_markup=kb, key=pkey)
+            await _card((bot, uid), photo, text, reply_markup=kb, key=pkey)
         else:
             await bot.send_message(uid, text, parse_mode=HTML, reply_markup=kb)
         return True
@@ -51,7 +69,7 @@ async def dm(bot, uid, text, kb=None, photo=None, pkey=None):
 def _lobby_text(g):
     lines = ["🎭 <b>МАФИЯ</b> · набор игроков",
              f"Нужно от {MIN_PLAYERS} до {MAX_PLAYERS}. Роли придут в личку бота, ночью действуешь там же.",
-             f"Режим хоррор (Джейсон Вурхис, Фредди Крюгер): {'🩸 включён' if g.horror else 'выключен'}", ""]
+             f"Режим хоррор (Кошмар от 10 игроков): {'🩸 включён' if g.horror else 'выключен'}", ""]
     for i, p in enumerate(g.players.values(), 1):
         lines.append(f"{i}. {link(p.uid, p.name)}" + (" 👑" if p.uid == g.host else ""))
     lines.append(f"\nИгроков: {len(g.players)}. Начать может хозяин игры 👑")
@@ -65,12 +83,12 @@ def _lobby_kb(g):
                 [B("✖️ Отменить", callback_data=f"maf:{g.gid}:cancel")]])
 
 
-RULES = ("🎭 <b>Мафия: правила</b>\n"
-         "Ночью мафия убивает, особые роли действуют в личке бота. Днём город обсуждает в чате и голосует в личке, "
-         "кого повесить. Побеждает город, если убиты все злодеи; мафия — когда её не меньше, чем остальных; "
-         "убийца-одиночка — если остаётся последним.\n\n<b>Роли</b>\n" +
+RULES = ("🎭 <b>Мафия</b> · от 5 до 12 игроков. Ночью выбирай ход в личке. Днём обсуждай в чате. "
+         "После голосования все видят голоса. Два раунда без хода, голоса и обсуждения — выбываешь из партии. "
+         "При выбывании есть 45 секунд на последнее слово. Город побеждает без врагов, мафия — при большинстве "
+         "или паритете без одиночек. Одиночка побеждает один или вдвоём с мирным.\n\n" +
          "\n".join(f"{v[1]} <b>{v[0]}</b> — {v[3]}" for v in ROLES.values()) +
-         f"\n\nНачать: «мафия».")
+         "\n\n«мафия стата» — личные результаты.")
 
 
 async def handle_mafia_text(update, context, low, text):
@@ -80,6 +98,12 @@ async def handle_mafia_text(update, context, low, text):
     touch(me)
     chat = update.effective_chat.id
     arg = low[5:].strip()
+    if arg in ("стата", "статистика"):
+        _stats_init()
+        r = db.execute("SELECT wins,losses,draws FROM mafia_stats WHERE chat=? AND uid=?", (chat, me.id)).fetchone()
+        wins, losses, draws = tuple(r) if r else (0, 0, 0)
+        await reply(update, f"🎭 {link(me.id, disp(me))} · {wins} побед / {losses} поражений / {draws} ничьих")
+        return True
     if arg in ("правила", "роли", "помощь"):
         await reply(update, RULES)
         return True
@@ -120,7 +144,8 @@ async def _lobby_timeout(bot, g):
 
 
 async def _finish(bot, g, side, cancelled=False, why="Игра остановлена"):
-    GAMES.pop(g.gid, None)
+    if not GAMES.pop(g.gid, None):
+        return
     CHAT_GAME.pop(g.chat_id, None)
     cur = asyncio.current_task()
     if g.task and g.task is not cur and not g.task.done():
@@ -135,10 +160,12 @@ async def _finish(bot, g, side, cancelled=False, why="Игра остановл�
     reveal = "\n".join(f"{ROLES[p.role][1]} {link(p.uid, p.name)} — {ROLES[p.role][0]}" + ("" if p.alive else " ☠️")
                        for p in g.players.values())
     winners = set(g.winners(side))
+    _stats_save(g, side, winners)
     names = ", ".join(link(u, g.players[u].name) for u in winners) or "—"
-    await _send_photo((bot, g.chat_id), lambda: end_card(side), key=f"maf_end_{side}", caption=
-                      f"🏁 <b>Игра окончена!</b> Победа: {'мафии' if side == 'mafia' else 'города' if side == 'town' else 'убийцы'}\n"
-                      f"Победители: {names}\n\n<b>Роли</b>\n{reveal}")
+    result = {"town": "Город победил", "mafia": "Мафия победила", "solo": "Одиночка победил", "draw": "Ничья"}[side]
+    await _card((bot, g.chat_id), lambda: end_card(side), key=f"maf201_end_{side}",
+                      caption=f"🏁 <b>{result}</b>\nПобедители: {names}")
+    await bot.send_message(g.chat_id, "<b>Роли</b>\n" + reveal, parse_mode=HTML)
 
 
 # ---------------- лобби ----------------
@@ -152,12 +179,13 @@ async def on_mafia_btn(update, context):
         return await q.answer("Эта игра уже закончена", show_alert=True)
     u = q.from_user
     code = p[2]
-    bot = context.bot
     if code in ("join", "leave", "start", "horror", "cancel"):
         if q.message and q.message.chat_id != g.chat_id:
             return await q.answer()
         return await _lobby_action(q, context, g, code, u)
-    return await _game_action(q, context, g, code, p[3] if len(p) > 3 else None, u)
+    if len(p) != 5 or p[4] != str(g.day) or not q.message or q.message.chat_id != u.id:
+        return await q.answer("Эта кнопка устарела.")
+    return await _game_action(q, context, g, code, p[3], u)
 
 
 async def _lobby_action(q, context, g, code, u):
@@ -171,7 +199,8 @@ async def _lobby_action(q, context, g, code, u):
             return await q.answer("Мест нет", show_alert=True)
         if not await dm(context.bot, u.id, "✅ Ты в игре «Мафия». Роль придёт сюда."):
             return await q.answer("Сначала открой бота в личке и нажми Start, потом снова «Играть»", show_alert=True)
-        g.add(u.id, disp(u))
+        if not g.add(u.id, disp(u)):
+            return await q.answer("Набор уже завершён.")
         await q.answer("Ты в игре!")
     elif code == "leave":
         if not g.remove(u.id):
@@ -191,12 +220,13 @@ async def _lobby_action(q, context, g, code, u):
         await q.answer("Поехали!")
         if g.task and not g.task.done():
             g.task.cancel()
-        g.start()
+        g.start({uid for uid in g.players if is_vip(uid)})
         g.started_at = time.time()
         try:
             await q.edit_message_text(f"🎭 <b>МАФИЯ</b> · игра началась! Игроков: {len(g.players)}. Роли разосланы в личку.",
                                       parse_mode=HTML)
-        except BadRequest:
+        except Exception:
+            log.warning("Не удалось обновить карточку лобби")
             pass
         g.task = asyncio.create_task(_run(context.bot, g))
         return
@@ -210,7 +240,7 @@ async def _lobby_action(q, context, g, code, u):
 def _targets_kb(g, code, ids, extra=None):
     rows, row = [], []
     for uid in ids:
-        row.append(B(_short(g.players[uid].name), callback_data=f"maf:{g.gid}:{code}:{uid}"))
+        row.append(B(_short(g.players[uid].name), callback_data=f"maf:{g.gid}:{code}:{uid}:{g.day}"))
         if len(row) == 2:
             rows.append(row)
             row = []
@@ -219,85 +249,131 @@ def _targets_kb(g, code, ids, extra=None):
     return rows + (extra or [])
 
 
-NIGHT_PROMPT = {"mafia": ("k", "🔫 <b>Мафия.</b> Кого убьём этой ночью?"), "don": ("k", "🎩 <b>Дон.</b> Кого убьём этой ночью?"),
-                "jason": ("j", "🪓 <b>Джейсон.</b> Чьё имя запишет твой топор?"),
-                "freddy": ("f", "😈 <b>Фредди.</b> Чей сон нарушишь? Одного и того же две ночи подряд — смерть."),
-                "comm": ("c", "🕵️ <b>Комиссар.</b> Кого проверить?"), "doc": ("d", "💉 <b>Доктор.</b> Кого лечить?"),
-                "beauty": ("b", "💃 <b>Красотка.</b> Кого отвлечь этой ночью?")}
+_speeches = {}
+
+
+def _stats_init():
+    db.execute("CREATE TABLE IF NOT EXISTS mafia_stats(chat INTEGER, uid INTEGER, wins INTEGER DEFAULT 0, "
+               "losses INTEGER DEFAULT 0, draws INTEGER DEFAULT 0, PRIMARY KEY(chat,uid))")
+
+
+def _stats_save(g, side, winners):
+    with db:
+        _stats_init()
+        for uid, p in g.players.items():
+            won = uid in winners
+            draw = side == "draw" and not p.afk
+            db.execute("INSERT INTO mafia_stats VALUES(?,?,?,?,?) ON CONFLICT(chat,uid) DO UPDATE SET "
+                       "wins=wins+excluded.wins,losses=losses+excluded.losses,draws=draws+excluded.draws",
+                       (g.chat_id, uid, int(won), int(not won and not draw), int(draw)))
+
+
+async def _aftermath(bot, g, dead):
+    for key, until in list(_speeches.items()):
+        if until <= time.monotonic():
+            del _speeches[key]
+    for uid in g.promoted:
+        if g.players[uid].alive:
+            await dm(bot, uid, "🎖 Комиссар выбыл. Теперь его обязанности у тебя.")
+    g.promoted.clear()
+    for uid in dead:
+        _speeches[(g.chat_id, uid)] = time.monotonic() + 45
+        await dm(bot, uid, "Последнее слово · 45 секунд. Напиши прямо в игровом чате «последнее слово» "
+                           "и после пробела свой текст до 240 символов.")
+
+
+async def last_word(update, text):
+    key = update.effective_chat.id, update.effective_user.id
+    until = _speeches.get(key, 0)
+    if time.monotonic() >= until:
+        _speeches.pop(key, None)
+        return await reply(update, "Последнее слово доступно 45 секунд после выбывания.")
+    body = text[len("последнее слово"):].strip()
+    if not 1 <= len(body) <= 240:
+        return await reply(update, "Добавь после команды от 1 до 240 символов.")
+    del _speeches[key]
+    await reply(update, f"🕯 <b>Последнее слово</b> · {link(key[1], disp(update.effective_user))}\n{esc(body)}")
+
+
+def mark_active(chat, uid):
+    g = GAMES.get(CHAT_GAME.get(chat))
+    if g and g.phase == "day" and uid in g.alive_ids():
+        g.active.add(uid)
+
+
+def _night_button(g, label, action):
+    return B(label, callback_data=f"maf:{g.gid}:{action}:0:{g.day}")
 
 
 async def _send_night(bot, g):
     for uid in g.night_actors():
         p = g.players[uid]
-        if p.role == "witch":
-            rows = []
+        rows = []
+        text = f"<b>{p.title}</b> · {ROLES[p.role][3]}"
+        if p.role == "comm":
+            rows = [[_night_button(g, "Проверить", "checkmenu"), _night_button(g, "Выстрелить", "shotmenu")]]
+        elif p.role == "witch":
             if not p.heal_used:
-                rows.append([B("💚 Спасти жертву мафии", callback_data=f"maf:{g.gid}:ws")])
+                rows.append([_night_button(g, "Спасти жертву мафии", "ws")])
             if not p.poison_used:
+                text += "\nНажми имя, чтобы применить яд."
                 rows += _targets_kb(g, "wp", g.targets_for(p))
-            rows.append([B("⏭ Ничего не делать", callback_data=f"maf:{g.gid}:wn")])
-            await dm(bot, uid, "🧙 <b>Ведьма.</b> Спасти жертву (если мафия кого-то выберет) или отравить (кнопка с именем):",
-                     _kb(rows))
         else:
-            code, text = NIGHT_PROMPT[p.role]
-            await dm(bot, uid, text, _kb(_targets_kb(g, code, g.targets_for(p))))
+            code = next(iter(g.codes(p)))
+            if code == "k":
+                text = "<b>Мафия</b> · Выбери цель на эту ночь."
+            rows = _targets_kb(g, code, g.targets_for(p))
+        rows.append([_night_button(g, "Пропустить ход", "wn")])
+        await dm(bot, uid, text, _kb(rows))
 
 
 async def _game_action(q, context, g, code, arg, u):
-    bot = context.bot
     p = g.players.get(u.id)
-    if not p or not p.alive:
-        return await q.answer("Ты не участвуешь или уже выбыл", show_alert=True)
-    tgt = int(arg) if arg and arg.lstrip("-").isdigit() else None
-    if code in ("k", "j", "f", "c", "d", "b", "wp", "ws", "wn"):
-        if g.phase != "night":
-            return await q.answer("Сейчас не ночь", show_alert=True)
-        ok = g.set_action(u.id, code, tgt if code not in ("ws", "wn") else 0)
-        if not ok:
-            return await q.answer("Так нельзя", show_alert=True)
-        label = {"ws": "💚 Ты спасёшь жертву мафии", "wn": "⏭ Ты ничего не делаешь"}.get(code) or (
-            f"✅ Выбор принят: {g.players[tgt].name}")
-        try:
-            await q.edit_message_text(label)
-        except BadRequest:
-            pass
-        await q.answer("Принято")
-        if code == "k":                                 # сообщаем своим
-            for m in g.mafia_team():
-                if m.uid != u.id:
-                    await dm(bot, m.uid, f"🔫 {esc(p.name)} предлагает убить: <b>{esc(g.players[tgt].name)}</b>")
-        if all(a in g.actions for a in g.night_actors()) and g.night_ev:
-            g.night_ev.set()
-        return
-    if code in ("v", "vs"):
-        if g.phase != "vote":
-            return await q.answer("Сейчас не голосование", show_alert=True)
-        if not g.set_vote(u.id, tgt if code == "v" else 0):
-            return await q.answer("Так нельзя", show_alert=True)
-        try:
-            await q.edit_message_text("🗳 Ты проголосовал(а) против: " + (esc(g.players[tgt].name) if code == "v" else "никого (воздержался)"),
-                                      parse_mode=HTML)
-        except BadRequest:
-            pass
-        await q.answer("Голос принят")
-        if all(a in g.votes for a in g.alive_ids()) and g.vote_ev:
-            g.vote_ev.set()
-        return
+    if not p or not arg.isdecimal():
+        return await q.answer("Действие недоступно.")
+    tgt = int(arg)
     if code == "h":
-        if u.id not in g.hunter_pending:
-            return await q.answer("Выстрел уже сделан", show_alert=True)
-        if tgt not in g.alive_ids():
-            return await q.answer("Цель недоступна", show_alert=True)
+        if u.id not in g.hunter_pending or u.id in g.hunter_choice or tgt not in g.alive_ids():
+            return await q.answer("Ход уже закрыт.")
         g.hunter_choice[u.id] = tgt
-        try:
-            await q.edit_message_text("🏹 Выстрел сделан!")
-        except BadRequest:
-            pass
+        g.hunter_ev.set()
+        label = "Последний ход принят"
+    elif not p.alive:
+        return await q.answer("Ты уже выбыл.")
+    elif code in ("checkmenu", "shotmenu"):
+        if p.role != "comm" or g.phase != "night" or p.uid in g.actions:
+            return await q.answer("Ход недоступен.")
+        action = "c" if code == "checkmenu" else "shot"
+        rows = _targets_kb(g, action, g.targets_for(p))
+        rows.append([_night_button(g, "Пропустить", "wn")])
         await q.answer()
-        if g.hunter_ev:
-            g.hunter_ev.set()
+        await q.edit_message_text("Кого проверить?" if action == "c" else "Выбери цель для выстрела.",
+                                  reply_markup=_kb(rows))
         return
-    await q.answer()
+    elif code in ("v", "vs"):
+        if not g.set_vote(p.uid, tgt if code == "v" else 0):
+            return await q.answer("Голосование закрыто или голос учтён.")
+        if len(g.votes) == len(g.alive_ids()):
+            g.vote_ev.set()
+        label = "Голос учтён" if tgt else "Ты воздержался"
+    else:
+        if not g.set_action(p.uid, code, tgt):
+            return await q.answer("Ход недоступен или уже принят.", show_alert=True)
+        if all(a in g.actions for a in g.night_actors()):
+            g.night_ev.set()
+        label = {"wn": "Ход пропущен", "ws": "Выбрано спасение", "shot": "Выстрел принят",
+                 "c": "Проверка принята"}.get(code, "Выбор принят")
+    if tgt:
+        label += " · " + g.players[tgt].name
+    await q.answer("Принято")
+    try:
+        await q.edit_message_text(label)
+    except BadRequest:
+        pass
+    if code == "k":
+        for mate in g.mafia_team():
+            if mate.uid != u.id:
+                await dm(context.bot, mate.uid, f"Цель {esc(p.name)} — <b>{esc(g.players[tgt].name)}</b>.")
 
 
 async def _hunters(bot, g, hunters):
@@ -316,6 +392,13 @@ async def _hunters(bot, g, hunters):
             pass
         t = g.hunter_choice.get(h)
         g.hunter_pending = []
+        if t and g.phase == "dawn":
+            target = g.players[t]
+            if t in g.saved or (target.role == "immortal" and not target.spared):
+                if t not in g.saved:
+                    target.spared = True
+                await dm(bot, h, "Цель защищена до конца ночи.")
+                continue
         if t and g.kill(t):
             out.append(t)
             await bot.send_message(g.chat_id, KILL_TEXT["hunter"].format(n=_name(g, t), r=ROLES[g.players[t].role][0]),
@@ -332,8 +415,8 @@ async def _run(bot, g):
             if p.team == "mafia":
                 mates = [x for x in g.players.values() if x.team == "mafia" and x.uid != p.uid]
                 team = "\nТвоя команда: " + (", ".join(esc(x.name) + f" ({ROLES[x.role][0]})" for x in mates) or "ты один(а)")
-            await dm(bot, p.uid, f"🎭 Игра началась! Ты — <b>{ROLES[p.role][1]} {ROLES[p.role][0]}</b>.{team}",
-                     photo=(lambda r=p.role: role_card(r)), pkey=f"maf_role_{p.role}")
+            await dm(bot, p.uid, f"🎭 Игра началась! Ты — <b>{ROLES[p.role][1]} {ROLES[p.role][0]}</b>.{team}\n{ROLES[p.role][3]}",
+                     photo=(lambda r=p.role: role_card(r)), pkey=f"maf201_role_{p.role}")
         from services.xp import quest_hit
         for p in g.players.values():
             await quest_hit(bot, p.uid, "mafia", g.chat_id)
@@ -341,16 +424,18 @@ async def _run(bot, g):
         while True:
             # ---------- ночь ----------
             g.phase, g.actions, g.night_ev = "night", {}, asyncio.Event()
-            await _send_photo((bot, g.chat_id), lambda: phase_card("night", g.day), key=f"maf_night_{g.day}", caption=
+            await _card((bot, g.chat_id), lambda: phase_card("night", g.day), key=f"maf201_night_{g.day}", caption=
                               f"🌙 <b>Ночь {g.day}.</b> Город засыпает. Действуй в личке с ботом ({NIGHT_SEC} сек).")
             await _send_night(bot, g)
+            if not g.night_actors():
+                g.night_ev.set()
             try:
                 await asyncio.wait_for(g.night_ev.wait(), NIGHT_SEC)
             except asyncio.TimeoutError:
                 pass
             res = g.resolve_night()
             for uid, txt in res["checks"].items():
-                await dm(bot, uid, txt)
+                await dm(bot, uid, esc(txt))
             lines = ["🌅 <b>Наступило утро.</b>"]
             dead = []
             for uid, cause in res["deaths"]:
@@ -361,9 +446,10 @@ async def _run(bot, g):
             if "saved" in res["notes"]:
                 lines.append("💉 Кого-то спасли от гибели!")
             hunters = [u for u in dead if g.players[u].role == "hunter"]
-            await _send_photo((bot, g.chat_id), lambda: phase_card("day", g.day), "\n".join(lines), key=f"maf_day_{g.day}")
+            await _card((bot, g.chat_id), lambda: phase_card("day", g.day), "\n".join(lines), key=f"maf201_day_{g.day}")
             if hunters:
                 dead += await _hunters(bot, g, hunters)
+            await _aftermath(bot, g, dead)
             side = g.winner()
             if side:
                 return await _finish(bot, g, side)
@@ -375,24 +461,34 @@ async def _run(bot, g):
             await asyncio.sleep(DISC_SEC)
             # ---------- голосование ----------
             g.phase, g.votes, g.vote_ev = "vote", {}, asyncio.Event()
-            await bot.send_message(g.chat_id, f"🗳 <b>Голосование.</b> Бот прислал вам кнопки в личку ({VOTE_SEC} сек).", parse_mode=HTML)
+            await bot.send_message(g.chat_id, f"🗳 <b>Голосование.</b> Итоги с именами появятся в чате. Кнопки в личке ({VOTE_SEC} сек).", parse_mode=HTML)
             for uid in g.alive_ids():
-                rows = _targets_kb(g, "v", [u for u in g.alive_ids() if u != uid], [[B("⏭ Воздержаться", callback_data=f"maf:{g.gid}:vs")]])
-                await dm(bot, uid, "🗳 <b>Кого повесим?</b>", _kb(rows))
+                rows = _targets_kb(g, "v", [u for u in g.alive_ids() if u != uid], [[B("⏭ Воздержаться", callback_data=f"maf:{g.gid}:vs:0:{g.day}")]])
+                await dm(bot, uid, "🗳 <b>Кого исключить? После раунда твой голос увидят другие.</b>", _kb(rows))
             try:
                 await asyncio.wait_for(g.vote_ev.wait(), VOTE_SEC)
             except asyncio.TimeoutError:
                 pass
-            voted = len(g.votes)
-            lynched, spared = g.resolve_vote()
-            if spared:
-                await bot.send_message(g.chat_id, f"🪓 Петля не удержала {_name(g, spared)}! Это <b>Джейсон Вурхис</b> — он вырвался и скрылся во тьме…", parse_mode=HTML)
-            elif lynched:
-                await bot.send_message(g.chat_id, KILL_TEXT["lynch"].format(n=_name(g, lynched), r=ROLES[g.players[lynched].role][0]), parse_mode=HTML)
-                if g.players[lynched].role == "hunter":
-                    await _hunters(bot, g, [lynched])
+            lines = ["🗳 <b>Голоса города</b>"]
+            for uid in g.alive_ids():
+                v = g.votes.get(uid)
+                choice = _name(g, v) if v else ("воздержался" if v == 0 else "нет голоса")
+                lines.append(f"{_name(g, uid)} → {choice}")
+            lynched = g.resolve_vote()
+            dead = []
+            if lynched:
+                lines.append(KILL_TEXT["lynch"].format(n=_name(g, lynched), r=g.players[lynched].title))
+                dead.append(lynched)
             else:
-                await bot.send_message(g.chat_id, f"🤷 Мнения разошлись (проголосовало {voted}), никого не повесили.", parse_mode=HTML)
+                lines.append("Нет единственного лидера. Город никого не исключил.")
+            await bot.send_message(g.chat_id, "\n".join(lines), parse_mode=HTML)
+            if lynched and g.players[lynched].role == "hunter":
+                dead += await _hunters(bot, g, [lynched])
+            idle = g.remove_idle()
+            if idle:
+                await bot.send_message(g.chat_id, "Два пропущенных раунда. Из партии выбывают: " +
+                                       ", ".join(_name(g, u) for u in idle), parse_mode=HTML)
+            await _aftermath(bot, g, dead)
             side = g.winner()
             if side:
                 return await _finish(bot, g, side)

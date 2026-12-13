@@ -1,151 +1,91 @@
-# -*- coding: utf-8 -*-
-"""Картинки для мафии: карточки ролей, ночь/день, конец игры (Pillow)."""
+from pathlib import Path
+from functools import lru_cache
+import random
 
-import math
+from PIL import Image, ImageDraw, ImageFont
 
-from services.charts import _png
 from services.mafia import ROLES
-from services.monopoly_board import _font
 
-THEME = {"mafia": ((60, 14, 20), (230, 70, 70)), "solo": ((30, 10, 40), (190, 90, 255)),
-         "town": ((14, 36, 58), (90, 190, 255))}
-TXT = (240, 243, 248)
+FONTS = Path(__file__).resolve().parents[1] / "assets" / "fonts"
 
 
-def _wrap(d, text, font, width):
-    words, lines, cur = text.split(), [], ""
-    for w in words:
-        t = (cur + " " + w).strip()
-        if d.textlength(t, font=font) <= width:
-            cur = t
+@lru_cache(maxsize=32)
+def _font(s, w="Bold"):
+    return ImageFont.truetype(str(FONTS / f"Inter-{w}.otf"), s)
+
+
+def _night(kind, title, sub, description, team="town"):
+    rnd = random.Random(12)
+    im = Image.new("RGB", (1000, 540), "#0d0e17")
+    d = ImageDraw.Draw(im)
+    rgb, accent = {"town": ((107, 92, 175), "#beb7ff"), "mafia": ((160, 49, 66), "#ff9790"),
+                   "solo": ((155, 88, 52), "#ffc082")}[team]
+    mask = Image.radial_gradient("L").resize((1050, 900)).point(lambda v: int(208*(1-v/255)**2))
+    im.paste(rgb, (262, -212, 1312, 688), mask)
+    d.ellipse((668, 74, 910, 316), fill=accent)
+    for i in range(54):
+        x, y = rnd.randrange(480, 1000), rnd.randrange(16, 300)
+        if (x-789)**2+(y-195)**2>15500:
+            d.ellipse((x,y,x+2,y+2), fill=accent)
+    for i in range(4):
+        x,y = [(695,149),(729,130),(681,117),(754,154)][i]
+        d.line((x-10,y-4,x,y,x+8,y-6),fill="#222034",width=3)
+    for layer, ink in enumerate(("#393251","#211d33","#121321","#080a11")):
+        x = 485 - layer * 152
+        while x < 1000:
+            w = rnd.randint(34, 76)
+            y = int(315+layer*52 + max(0,765-x)*.35 - rnd.randrange(90))
+            d.rectangle((x,y,x+w,850),fill=ink)
+            d.rectangle((x+7,y-9,x+22,y),fill=ink)
+            if rnd.random()<.42:
+                d.line((x+15,y,x+15,y-42), fill=ink,width=2)
+            for a in range(x+6,x+w-5,10):
+                for b in range(y+10,530,16):
+                    if rnd.random()<.12 and (a>530 or b>475):
+                        d.rectangle((a,b,a+3,b+6),fill=accent if rnd.random()<.26 else rgb)
+            x+=w
+    ink="#110f20"
+    d.polygon([(793,390),(793,239),(802,239),(805,192),(815,184),(821,110),(826,184),(837,192),(840,239),(848,239),(848,390)],ink)
+    for x in range(805,840,9):
+        d.rectangle((x,251,x+3,282),accent)
+    for i in range(3):
+        x=55+12*i
+        d.polygon((x,74,x+8,53,x+16,53,x+8,74),fill=accent)
+    d.text((109,74), "МАФИЯ   /   "+kind, font=_font(23), fill=accent, anchor="ls")
+    for s in range(77,32,-2):
+        f=_font(s,"ExtraBold")
+        if f.getlength(title)<595:
+            break
+    d.text((49,190),title,font=f,anchor="ls",fill="#f7f5ff")
+    d.text((55,242),sub,font=_font(28),fill=accent,anchor="ls")
+    lines=[]
+    for word in description.split():
+        if not lines or _font(27,"Regular").getlength(lines[-1]+" "+word)>530:
+            lines.append(word)
         else:
-            lines.append(cur)
-            cur = w
-    return lines + [cur]
-
-
-def _star(d, cx, cy, r, fill, pts=5):
-    xy = []
-    for i in range(pts * 2):
-        a = -math.pi / 2 + i * math.pi / pts
-        rr = r if i % 2 == 0 else r * 0.45
-        xy.append((cx + math.cos(a) * rr, cy + math.sin(a) * rr))
-    d.polygon(xy, fill=fill)
-
-
-def _symbol(d, role, cx, cy):
-    W, K = (245, 245, 245), (20, 20, 24)
-    if role in ("mafia", "don"):
-        d.ellipse([cx - 120, cy + 10, cx + 120, cy + 60], fill=K)
-        d.rounded_rectangle([cx - 70, cy - 90, cx + 70, cy + 30], 24, fill=K)
-        d.rectangle([cx - 70, cy - 10, cx + 70, cy + 20], fill=(200, 40, 40))
-        if role == "don":
-            _star(d, cx, cy - 45, 22, (255, 210, 60))
-        d.ellipse([cx - 70, cy + 80, cx - 10, cy + 110], fill=K)
-        d.ellipse([cx + 10, cy + 80, cx + 70, cy + 110], fill=K)
-    elif role == "jason":
-        d.rounded_rectangle([cx - 85, cy - 120, cx + 85, cy + 120], 70, fill=(235, 232, 220))
-        for dx in (-45, 45):
-            d.ellipse([cx + dx - 22, cy - 55, cx + dx + 22, cy - 15], fill=K)
-        for k in range(3):
-            d.line([(cx + 20, cy + 20 + k * 22), (cx + 70, cy + 5 + k * 22)], fill=(200, 30, 30), width=8)
-        for dx, dy in ((-30, 60), (0, 75), (30, 60), (-15, 95), (15, 95)):
-            d.ellipse([cx + dx - 7, cy + dy - 7, cx + dx + 7, cy + dy + 7], fill=K)
-        d.polygon([(cx - 4, cy - 10), (cx + 4, cy - 10), (cx + 2, cy + 30), (cx - 2, cy + 30)], fill=(180, 175, 160))
-    elif role == "freddy":
-        d.ellipse([cx - 80, cy - 70, cx + 80, cy + 90], fill=(205, 150, 120))
-        d.ellipse([cx - 110, cy - 50, cx + 110, cy - 20], fill=(90, 60, 40))
-        d.rounded_rectangle([cx - 65, cy - 120, cx + 65, cy - 30], 18, fill=(90, 60, 40))
-        d.rectangle([cx - 65, cy - 55, cx + 65, cy - 35], fill=(160, 30, 30))
-        for dx in (-30, 30):
-            d.ellipse([cx + dx - 14, cy - 5, cx + dx + 14, cy + 20], fill=K)
-        for k in range(4):
-            d.line([(cx + 60 + k * 14, cy + 110), (cx + 75 + k * 14, cy + 40)], fill=(200, 200, 210), width=7)
-    elif role == "comm":
-        _star(d, cx, cy, 120, (255, 205, 60), 6)
-        d.ellipse([cx - 40, cy - 40, cx + 40, cy + 40], fill=(40, 70, 120))
-        d.ellipse([cx - 18, cy - 18, cx + 18, cy + 18], fill=(255, 205, 60))
-    elif role == "doc":
-        d.ellipse([cx - 110, cy - 110, cx + 110, cy + 110], fill=W)
-        d.rectangle([cx - 28, cy - 80, cx + 28, cy + 80], fill=(220, 50, 50))
-        d.rectangle([cx - 80, cy - 28, cx + 80, cy + 28], fill=(220, 50, 50))
-    elif role == "beauty":
-        d.ellipse([cx - 110, cy - 50, cx, cy + 50], fill=(220, 40, 90))
-        d.ellipse([cx, cy - 50, cx + 110, cy + 50], fill=(220, 40, 90))
-        d.ellipse([cx - 90, cy - 5, cx + 90, cy + 70], fill=(190, 25, 75))
-        d.line([(cx - 80, cy + 8), (cx + 80, cy + 8)], fill=(110, 10, 40), width=6)
-    elif role == "witch":
-        d.polygon([(cx, cy - 130), (cx - 90, cy + 60), (cx + 90, cy + 60)], fill=(110, 50, 170))
-        d.ellipse([cx - 130, cy + 40, cx + 130, cy + 90], fill=(70, 30, 120))
-        d.rectangle([cx - 60, cy + 20, cx + 60, cy + 45], fill=(40, 20, 70))
-        d.rectangle([cx - 14, cy + 17, cx + 14, cy + 48], fill=(255, 210, 60))
-    elif role == "hunter":
-        d.ellipse([cx - 110, cy - 110, cx + 110, cy + 110], outline=(240, 90, 60), width=9)
-        d.ellipse([cx - 55, cy - 55, cx + 55, cy + 55], outline=(240, 90, 60), width=6)
-        d.line([(cx - 140, cy), (cx + 140, cy)], fill=(240, 90, 60), width=6)
-        d.line([(cx, cy - 140), (cx, cy + 140)], fill=(240, 90, 60), width=6)
-    else:
-        d.polygon([(cx, cy - 120), (cx - 120, cy), (cx + 120, cy)], fill=(200, 80, 60))
-        d.rectangle([cx - 90, cy, cx + 90, cy + 110], fill=(240, 220, 170))
-        d.rectangle([cx - 22, cy + 40, cx + 22, cy + 110], fill=(110, 70, 40))
-        d.rectangle([cx + 40, cy + 20, cx + 75, cy + 55], fill=(110, 170, 230))
+            lines[-1]+=" "+word
+    for i,line in enumerate(lines):
+        d.text((56,323+39*i),line,font=_font(27,"Regular"),fill="#e1dfef",anchor="ls")
+    d.text((56,498),"clavekGift",font=_font(21,"ExtraBold"),fill="#a09bb3",anchor="ls")
+    from io import BytesIO
+    out=BytesIO()
+    im.save(out,"JPEG",quality=89)
+    out.seek(0)
+    return out
 
 
 def role_card(role):
-    from PIL import Image, ImageDraw
-    bg, accent = THEME[ROLES[role][2]]
-    name, _emoji, team, desc = ROLES[role]
-    img = Image.new("RGB", (900, 480), bg)
-    d = ImageDraw.Draw(img)
-    for i in range(0, 900, 36):
-        d.line([(i, 0), (i - 240, 480)], fill=tuple(min(255, c + 8) for c in bg), width=2)
-    d.rounded_rectangle([30, 30, 330, 450], 28, fill=tuple(min(255, c + 16) for c in bg), outline=accent, width=4)
-    _symbol(d, role, 180, 240)
-    d.text((370, 40), "ТВОЯ РОЛЬ", font=_font(24), fill=accent)
-    d.text((370, 78), name, font=_font(52, True), fill=TXT)
-    tm = {"mafia": "Команда мафии", "solo": "Одиночка", "town": "Город"}[team]
-    d.text((370, 152), tm, font=_font(28, True), fill=accent)
-    y = 210
-    for line in _wrap(d, desc, _font(26), 480):
-        d.text((370, y), line, font=_font(26), fill=TXT)
-        y += 38
-    return _png(img)
+    name,_,team,desc=ROLES[role]
+    return _night("ТВОЯ РОЛЬ", name, {"town":"Город","mafia":"Мафия","solo":"Одиночка"}[team],desc,team)
 
 
-def phase_card(kind, n):
-    from PIL import Image, ImageDraw
-    night = kind == "night"
-    img = Image.new("RGB", (900, 420), (10, 14, 40) if night else (255, 170, 90))
-    d = ImageDraw.Draw(img)
-    if night:
-        for k in range(40):
-            x, y = (k * 211) % 900, (k * 97) % 300
-            d.ellipse([x, y, x + 4, y + 4], fill=(230, 230, 255))
-        d.ellipse([560, 50, 760, 250], fill=(245, 240, 200))
-        d.ellipse([610, 30, 790, 210], fill=(10, 14, 40))
-        d.polygon([(0, 420), (0, 330), (120, 290), (260, 340), (420, 280), (600, 350), (900, 300), (900, 420)], fill=(5, 8, 24))
-        txt, col = f"НОЧЬ {n}", (200, 210, 255)
-    else:
-        d.ellipse([560, 70, 760, 270], fill=(255, 235, 120))
-        for k in range(12):
-            a = k * math.pi / 6
-            d.line([(660 + math.cos(a) * 110, 170 + math.sin(a) * 110), (660 + math.cos(a) * 150, 170 + math.sin(a) * 150)],
-                   fill=(255, 235, 120), width=8)
-        d.polygon([(0, 420), (0, 340), (150, 300), (300, 350), (500, 310), (900, 360), (900, 420)], fill=(90, 50, 40))
-        txt, col = f"ДЕНЬ {n}", (90, 30, 20)
-    d.text((50, 60), txt, font=_font(80, True), fill=col)
-    d.text((50, 170), "Город засыпает…" if night else "Город просыпается", font=_font(34), fill=col)
-    return _png(img)
+def phase_card(kind,n):
+    if kind=="night":
+        return _night("НОЧЬ",f"Ночь {n}","Город засыпает","Выбери действие в личке с ботом. На ход есть 60 секунд.","mafia")
+    return _night("УТРО",f"День {n}","Город просыпается","Время узнать итоги ночи и обсудить подозрения.")
 
 
 def end_card(side):
-    from PIL import Image, ImageDraw
-    bg, accent = THEME["mafia" if side == "mafia" else "solo" if side == "solo" else "town"]
-    img = Image.new("RGB", (900, 420), bg)
-    d = ImageDraw.Draw(img)
-    _star(d, 700, 210, 150, accent, 5)
-    title = {"mafia": "ПОБЕДА МАФИИ", "town": "ПОБЕДА ГОРОДА", "solo": "ПОБЕДА УБИЙЦЫ"}[side]
-    d.text((40, 120), title, font=_font(62, True), fill=TXT)
-    d.text((40, 220), {"mafia": "Ночь принадлежит им", "town": "Преступность разгромлена",
-                       "solo": "Остался только один"}[side], font=_font(34), fill=accent)
-    return _png(img)
+    title={"town":"Город победил","solo":"Победа одиночки","mafia":"Мафия победила","draw":"Ничья"}[side]
+    return _night("ФИНАЛ",title,"Игра окончена","Роли открыты. Свои результаты можно посмотреть командой «мафия стата».",
+                  side if side!="draw" else "town")
