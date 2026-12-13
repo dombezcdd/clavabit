@@ -13,49 +13,6 @@ COIN = "славКоин"
 BONUS_BASE = 20
 
 
-BIZ_DAY_CAP = 400           # сколько славКоинов в сутки можно собрать с бизнеса (меняется: «лимит бизнеса N»)
-
-
-def biz_cap():
-    from database.state import state_get
-    v = state_get("biz_day_cap")
-    return int(v) if v and v.isdigit() and int(v) > 0 else BIZ_DAY_CAP
-
-
-def biz_activity_mult(uid):
-    """Доход бизнеса зависит от активности владельца в чате за вчера и сегодня. -> (множитель, заметка)"""
-    from datetime import timedelta
-    from config import FMT
-    from core.utils import now
-    n = now()
-    days = (n.strftime(FMT), (n - timedelta(days=1)).strftime(FMT))
-    r = db.execute("SELECT COALESCE(SUM(cnt),0) c FROM daily WHERE user_id=? AND day IN (?,?)", (uid, *days)).fetchone()
-    c = r["c"] if r else 0
-    if c >= 15:
-        return 1.0, ""
-    if c >= 5:
-        return 0.75, f"💤 Мало активности в чате (сообщений за 2 дня: {c}): доход −25%. Пиши в чат, чтобы получать полный доход"
-    return 0.4, f"💤 Ты почти не пишешь в чат (сообщений за 2 дня: {c}): доход −60%. Пиши в чат, чтобы получать полный доход"
-
-
-def biz_day_take(uid, income):
-    """Дневной лимит дохода бизнеса. -> (сколько можно получить, заметка)."""
-    from core.utils import today
-    db.execute("CREATE TABLE IF NOT EXISTS biz_day(user_id INTEGER, day TEXT, got INTEGER DEFAULT 0, PRIMARY KEY(user_id, day))")
-    d = today()
-    r = db.execute("SELECT got FROM biz_day WHERE user_id=? AND day=?", (uid, d)).fetchone()
-    got = r["got"] if r else 0
-    cap = biz_cap()
-    left = cap - got
-    if left <= 0:
-        return 0, f"⛔ Дневной лимит дохода бизнеса исчерпан ({cap} {COIN}). Завтра доход снова пойдёт"
-    take = min(income, left)
-    db.execute("INSERT INTO biz_day(user_id, day, got) VALUES(?,?,?) ON CONFLICT(user_id, day) DO UPDATE SET got=got+?",
-               (uid, d, take, take))
-    note = f"⚠️ Дневной лимит бизнеса: получено {take} из {income} (лимит {cap}/сутки)" if take < income else ""
-    return take, note
-
-
 def give_coins(uid, n, commit=True):
     if n > 0:
         try:

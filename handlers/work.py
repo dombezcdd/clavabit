@@ -308,7 +308,7 @@ async def life_job_my(update, context):
     if bonus:
         extra.append(f"дом +{bonus}%")
     if has_business(me.id):
-        extra.append("есть бизнес: зарплата ÷1,5")
+        extra.append("бизнес: +2 ч к паузе между сменами")
     text = (f"💼 <b>{esc(name)}</b> · {career_title(sh)}\n\n"
             f"💰 <b>Зарплата за смену</b>\n{job_pay(row)} славКоин\n"
             f"<i>база {shown_pay(base)} · {' · '.join(extra)}</i>\n\n"

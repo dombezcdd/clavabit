@@ -4,23 +4,23 @@
 import asyncio
 import re
 import time
+from datetime import datetime
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto
 from telegram.error import BadRequest, NetworkError, RetryAfter, TimedOut
 
-from config import ALLOWED, CHAT_ID, HTML, QUIET_HOURS
-from core.durations import fmt_minutes
+from config import ALLOWED, CHAT_ID, HTML, QUIET_HOURS, TZ, TZ_HOURS
 from core.logger import log
 from core.helpers import reply
-from core.utils import disp, esc, link, now, touch, urow
+from core.utils import disp, esc, link, now, touch
 from database.db import db
 from database.state import state_get
 from handlers.monopoly import SLOW
 from services.charts import alert, overview
-from services.virus import BOOST_PCT, has_boost
-from services.economy import COIN, coins_of, give_coins
-from services.finance import (BIZ, BIZ_CAP_H, STOCK_ALERT, STOCK_DAY_LIMIT, STOCK_FEE, STOCK_MAX_QTY, biz_accrued,
-                              biz_of, biz_roll_event, biz_upgrade_cost, buy_stock, find_stock, history, holding, pop_event,
+from services.business import PERIOD, TIERS, BusinessError, open_business, status, upgrade, withdraw
+from services.economy import COIN, coins_of
+from services.finance import (STOCK_ALERT, STOCK_DAY_LIMIT, STOCK_FEE, STOCK_MAX_QTY,
+                              buy_stock, find_stock, history, holding, pop_event,
                               init_stocks, sell_stock, spent_today, tick_prices, STOCK_TICK_SEC)
 
 BUY_RE = re.compile(r"^купить акци[июя]\s+(\S+)(?:\s+(\d+))?$")
@@ -32,15 +32,15 @@ async def handle_finance_text(update, context, low, text):
         return False
     me = update.effective_user
     if low in ("бизнес", "мой бизнес"):
-        return await _biz_info(update, me)
+        return await _business(update, me, "view")
     if low in ("купить бизнес", "открыть бизнес"):
-        return await _biz_buy(update, me)
+        return await _business(update, me, "buy")
     if low in ("улучшить бизнес", "прокачать бизнес"):
-        return await _biz_up(update, me)
+        return await _business(update, me, "confirm")
     if low in ("собрать доход", "доход", "собрать"):
-        return await _biz_collect(update, me)
+        return await _business(update, me, "take")
     if low == "продать бизнес":
-        return await _biz_sell(update, me)
+        return await _business(update, me, "sell")
     if low in ("биржа", "акции", "курс акций", "котировки"):
         return await _market(update, context)
     if low in ("портфель", "мои акции"):
@@ -58,112 +58,143 @@ async def handle_finance_text(update, context, low, text):
 
 
 # ---------------- бизнес ----------------
-async def _biz_info(update, me):
+_biz_slot = asyncio.Semaphore(1)
+
+
+def _biz_catalog():
+    lines = ["🏪 <b>Бизнес</b> · цена открытия или улучшения и прибыль за 3 ч"]
+    for i, t in enumerate(TIERS, 1):
+        lines.append(f"{i}. {t.name} · {t.price} → +{t.profit} {COIN}")
+    lines.append("\nНапиши «купить бизнес», чтобы открыть ларёк. Потом — «улучшить бизнес». "
+                 "Касса копит прибыль без лимита, даже когда ты офлайн. Зарплаты и обслуживание уже вычтены.")
+    return "\n".join(lines)
+
+
+def _biz_view(me, b, notice="", details=""):
+    t = b.current
+    moment = datetime.fromtimestamp(b.next_at, TZ)
+    tomorrow = moment.date() != datetime.fromtimestamp(b.stamp, TZ).date()
+    label = ("завтра " if tomorrow else "") + moment.strftime("%H:%M") + f" UTC{TZ_HOURS:+d}"
+    prefix = f"biz:{me.id}:{b.level}:{b.bought}:"
+
+    def btn(title, action):
+        return InlineKeyboardButton(title, callback_data=prefix + action)
+
+    lines = [notice, f"{link(me.id, disp(me))} · <b>{b.tier.name}</b> · в кассе {b.cash} {COIN}",
+             f"Начисление +{t.profit} в {label} · каждые 3 ч"]
+    if t != b.tier:
+        lines.append(f"Текущий период — «{t.name}». Далее +{b.tier.profit} за 3 ч.")
+    rows = []
+    if details == "cost":
+        lines.append(f"Выручка {t.sales} − зарплаты {t.wages} − обслуживание {t.upkeep} "
+                     f"= <b>{t.profit}</b> {COIN}. Расходы уже вычтены.")
+    if details == "levels":
+        lines.append(_biz_catalog().split("\n\n")[0])
+    if details == "up" and b.level < len(TIERS):
+        nxt = TIERS[b.level]
+        lines.append(f"Перейти на «{nxt.name}» за <b>{nxt.price}</b> {COIN}? "
+                     f"Со следующего периода +{nxt.profit} за 3 ч. Деньги в кассе сохранятся.")
+        rows.append([btn(f"Подтвердить за {nxt.price}", "confirm"), btn("Отмена", "view")])
+    else:
+        take = btn(f"Забрать {b.cash}", "take") if b.cash else btn("Обновить", "view")
+        more = btn("Улучшить", "up") if b.level < len(TIERS) else btn("Уровни", "levels")
+        rows.append([take, btn("Расходы", "cost"), more])
+        if details:
+            rows.append([btn("Назад", "view")])
+        else:
+            lines.append(f"«Продать бизнес» · возврат {b.resale} {COIN} и выплата кассы.")
+    return label, "\n".join(filter(None, lines)), InlineKeyboardMarkup(rows)
+
+
+async def _biz_show(update, me, notice="", details=""):
+    b = status(me.id)
+    if not b:
+        return await reply(update, notice or _biz_catalog())
+    label, caption, kb = _biz_view(me, b, notice, details)
+    q = update.callback_query
+    if q and details:
+        try:
+            if q.message.photo:
+                await q.edit_message_caption(caption=caption, parse_mode=HTML, reply_markup=kb)
+            else:
+                await q.edit_message_text(caption, parse_mode=HTML, reply_markup=kb)
+            return
+        except BadRequest as exc:
+            if "not modified" in str(exc):
+                return
+    try:
+        from services.business_card import render
+        async with _biz_slot:
+            data = await asyncio.to_thread(render, b, label, PERIOD, len(TIERS))
+    except Exception:
+        log.exception("Flow: бизнес")
+        return await reply(update, caption, reply_markup=kb)
+    if q and q.message.photo:
+        try:
+            await q.edit_message_media(media=InputMediaPhoto(media=data, caption=caption, parse_mode=HTML),
+                                       reply_markup=kb)
+            return
+        except BadRequest as exc:
+            if "not modified" in str(exc):
+                return
+            data.seek(0)
+    return await _send_photo(update.effective_message, data, caption, reply_markup=kb)
+
+
+async def _business(update, me, action, expected=None):
+    q = update.callback_query
     touch(me)
-    b = biz_of(me.id)
-    if not b:
-        lines = ["🏪 <b>Бизнес</b>: копит прибыль, пока тебя нет (до 24 ч), потом «собрать доход».\n"]
-        for i, (n, price, inc) in enumerate(BIZ, 1):
-            lines.append(f"{i}. {n}: {price} {COIN}, {inc} {COIN}/час")
-        lines.append("\nОткрыть: «купить бизнес» (начнёшь с ларька). Потом «улучшить бизнес»")
-        await reply(update, "\n".join(lines))
+    notice = ""
+    try:
+        if action == "buy":
+            open_business(me.id)
+            notice = f"Ларёк открыт за {TIERS[0].price} {COIN}."
+        elif action == "confirm":
+            price = upgrade(me.id, expected)
+            notice = f"Бизнес улучшен. Списано {price} {COIN}."
+        elif action in ("take", "sell"):
+            sale = action == "sell"
+            b, paid = withdraw(me.id, expected, sell=sale)
+            notice = f"Из кассы на баланс: <b>+{paid}</b> {COIN}."
+            if paid != b.cash:
+                notice += f" Удержание конкурса: {b.cash - paid}."
+            if sale:
+                await reply(update, f"Бизнес продан. Возврат {b.resale} {COIN}. {notice}\n"
+                                    f"Баланс: {coins_of(me.id)} {COIN}")
+                return True
+            notice += f" Баланс: {coins_of(me.id)}."
+    except BusinessError as exc:
+        if q:
+            await q.answer(str(exc), show_alert=True)
+        else:
+            await reply(update, str(exc))
         return True
-    name, price, inc = BIZ[b["level"] - 1]
-    acc, hours = biz_accrued(b)
-    lines = [f"🏪 <b>{name}</b> · уровень {b['level']} из {len(BIZ)}",
-             f"Доход: {inc} {COIN}/час · накоплено {acc} {COIN} ({hours:.1f} ч из {BIZ_CAP_H})"]
-    if b["level"] < len(BIZ):
-        lines.append(f"Улучшить до «{BIZ[b['level']][0]}»: {biz_upgrade_cost(b['level'])} {COIN} («улучшить бизнес»)")
-    lines.append("Забрать: «собрать доход». Могут быть проверки, поломки и удачные дни. Продать: «продать бизнес» (50% цены)")
-    await reply(update, "\n".join(lines))
+    if q:
+        try:
+            await q.answer()
+        except (BadRequest, NetworkError):
+            pass
+    if action == "take":
+        try:
+            from services.xp import quest_hit
+            await quest_hit(update.get_bot(), me.id, "biz", update.effective_chat.id)
+        except Exception:
+            log.exception("Квест сбора дохода")
+    await _biz_show(update, me, notice, action if action in ("cost", "levels", "up") else "")
     return True
 
 
-async def _biz_buy(update, me):
-    touch(me)
-    if biz_of(me.id):
-        await reply(update, "У тебя уже есть бизнес: «бизнес», «улучшить бизнес»")
-        return True
-    price = BIZ[0][1]
-    if coins_of(me.id) < price:
-        await reply(update, f"Ларёк стоит {price} {COIN}, у тебя {coins_of(me.id)}")
-        return True
-    give_coins(me.id, -price, commit=False)
-    db.execute("INSERT INTO business(user_id,level,last_collect,bought) VALUES(?,?,?,?)", (me.id, 1, time.time(), time.time()))
-    db.commit()
-    await reply(update, f"🏪 {link(me.id, disp(me))} открыл(а) <b>{BIZ[0][0]}</b>! Доход {BIZ[0][2]} {COIN}/час. "
-                        f"Забирай: «собрать доход»")
-    return True
-
-
-async def _biz_up(update, me):
-    b = biz_of(me.id)
-    if not b:
-        await reply(update, "Сначала открой бизнес: «купить бизнес»")
-        return True
-    if b["level"] >= len(BIZ):
-        await reply(update, "У тебя максимальный уровень — завод 🏭")
-        return True
-    cost = biz_upgrade_cost(b["level"])
-    if coins_of(me.id) < cost:
-        await reply(update, f"Улучшение стоит {cost} {COIN}, у тебя {coins_of(me.id)}")
-        return True
-    acc, _ = biz_accrued(b)
-    give_coins(me.id, acc - cost, commit=False)           # накопленное не теряется
-    db.execute("UPDATE business SET level=level+1, last_collect=? WHERE user_id=?", (time.time(), me.id))
-    db.commit()
-    nxt = BIZ[b["level"]]
-    await reply(update, f"⬆️ Бизнес улучшен до «{nxt[0]}»! Доход {nxt[2]} {COIN}/час"
-                        + (f" (накопленные {acc} {COIN} получены)" if acc else ""))
-    return True
-
-
-async def _biz_collect(update, me):
-    b = biz_of(me.id)
-    if not b:
-        await reply(update, "У тебя нет бизнеса: «купить бизнес»")
-        return True
-    acc, hours = biz_accrued(b)
-    if acc < 1:
-        await reply(update, "Пока нечего собирать, загляни позже ⏳")
-        return True
-    income, ev = biz_roll_event(acc)
-    if has_boost(urow(me.id)):
-        income = int(income * (1 + BOOST_PCT / 100))
-        ev += ("\n" if ev else "") + f"💊 Бонус после лечения: +{BOOST_PCT}%"
-    from services.economy import biz_activity_mult, biz_day_take
-    mult, act_note = biz_activity_mult(me.id)
-    if mult < 1:
-        income = int(income * mult)
-        ev += ("\n" if ev else "") + act_note
-    income, cap_note = biz_day_take(me.id, income)
-    if income <= 0:
-        await reply(update, cap_note)
-        return True
-    if cap_note:
-        ev += ("\n" if ev else "") + cap_note
-    give_coins(me.id, income, commit=False)
-    db.execute("UPDATE business SET last_collect=? WHERE user_id=?", (time.time(), me.id))
-    db.commit()
-    from services.xp import quest_hit
-    await quest_hit(update.get_bot(), me.id, "biz", update.effective_chat.id)
-    await reply(update, f"💰 {link(me.id, disp(me))} собрал(а) доход «{BIZ[b['level'] - 1][0]}»: <b>+{income}</b> {COIN}"
-                        + (f"\n{ev}" if ev else "") + f"\nБаланс: {coins_of(me.id)} {COIN}")
-    return True
-
-
-async def _biz_sell(update, me):
-    b = biz_of(me.id)
-    if not b:
-        await reply(update, "У тебя нет бизнеса")
-        return True
-    back = BIZ[b["level"] - 1][1] // 2
-    acc, _ = biz_accrued(b)
-    give_coins(me.id, back + acc, commit=False)
-    db.execute("DELETE FROM business WHERE user_id=?", (me.id,))
-    db.commit()
-    await reply(update, f"Бизнес продан: +{back + acc} {COIN} (половина цены и накопленный доход)")
-    return True
+async def on_business_btn(update, context):
+    q = update.callback_query
+    parts = (q.data or "").split(":")
+    if (not q.message or q.message.chat_id not in ALLOWED or len(parts) != 5
+            or parts[1] != str(q.from_user.id)
+            or parts[-1] not in {"view", "up", "confirm", "cost", "take", "levels"}):
+        return await q.answer("Открой свою карточку командой «бизнес».")
+    b = status(q.from_user.id)
+    if not b or parts[2:4] != [str(b.level), str(b.bought)]:
+        return await q.answer("Карточка устарела. Напиши «бизнес».", show_alert=True)
+    await _business(update, q.from_user, parts[-1], (b.level, b.bought))
 
 
 # ---------------- биржа ----------------

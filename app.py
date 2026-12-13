@@ -33,7 +33,7 @@ from handlers.minigames import on_hang_btn
 from handlers.petbattle import on_pb_btn
 from handlers.casino_games import on_cg_btn
 from handlers.payments import cmd_stars, on_pay_btn, on_paid, on_precheckout
-from handlers.finance import on_stock_btn
+from handlers.finance import on_business_btn, on_stock_btn
 from handlers.virus import on_virus_btn
 from handlers.market import cmd_gifts, cmd_market, cmd_sell, cmd_unsell, on_market_btn
 from handlers.economy import cmd_balance, cmd_bonus, cmd_buy, cmd_coins_give, cmd_duels, cmd_item_add, cmd_item_del, cmd_order_done, cmd_orders, cmd_shop, cmd_topcoins
@@ -63,6 +63,8 @@ for _stream in (sys.stdout, sys.stderr):   # line_buffering: строки сра
 
 # ============================ ЗАПУСК ============================
 async def post_init(app):
+    from services.business import init_business
+    init_business()
     me = await app.bot.get_me()
     try:
         from services.premoji import setup as premoji_setup
@@ -181,6 +183,7 @@ def main():
     app.add_handler(CallbackQueryHandler(on_admin_btn, pattern=r"^adm:"))
     app.add_handler(CallbackQueryHandler(on_court_btn, pattern=r"^crt:"))
     app.add_handler(CallbackQueryHandler(on_coop_btn, pattern=r"^coop:"))
+    app.add_handler(CallbackQueryHandler(on_business_btn, pattern=r"^biz:"))
     app.add_handler(CallbackQueryHandler(on_stock_btn, pattern=r"^stk:"))
     app.add_handler(CallbackQueryHandler(on_virus_btn, pattern=r"^vir:"))
     app.add_handler(CallbackQueryHandler(on_rel_btn, pattern=r"^rel:"))

@@ -29,42 +29,8 @@ def mark_gift_bought(uid):
 
 
 # ---------- бизнес ----------
-BIZ = [   # (название, цена, доход в час)
-    ("Ларёк", 550, 4.5),
-    ("Магазин", 1600, 12.5),
-    ("Кафе", 4200, 32),
-    ("Фабрика", 10000, 72),
-    ("Завод", 24000, 27),
-]
-BIZ_CAP_H = 24             # доход копится не дольше стольких часов
-BIZ_EVENTS = (             # (шанс, множитель дохода, текст)
-    (0.10, 0.8, "🕵 Налоговая проверка: штраф 20% дохода"),
-    (0.07, 0.5, "🔧 Поломка оборудования: доход вдвое меньше"),
-    (0.08, 1.15, "🎉 Удачный день: доход +15%"),
-)
-
-
 def biz_of(uid):
     return db.execute("SELECT * FROM business WHERE user_id=?", (uid,)).fetchone()
-
-
-def biz_accrued(b):
-    hours = min(BIZ_CAP_H, max(0.0, (time.time() - b["last_collect"]) / 3600))
-    return int(BIZ[b["level"] - 1][2] * hours), hours
-
-
-def biz_upgrade_cost(level):
-    return BIZ[level][1] - BIZ[level - 1][1] // 2
-
-
-def biz_roll_event(income):
-    r = random.random()
-    acc = 0.0
-    for p, mult, txt in BIZ_EVENTS:
-        acc += p
-        if r < acc:
-            return max(0, int(income * mult)), txt
-    return income, ""
 
 
 # ---------- биржа ----------
