@@ -94,7 +94,7 @@ async def handle_rent_text(update, context, low, text):
                           "WHERE o.user_id=? AND o.status IN ('new','active') ORDER BY o.id DESC", (me.id,)).fetchall()
         _init()
         if not rows:
-            await reply(update, "Активных аренд нет. «аренда» — выбрать лот")
+            await reply(update, "Активных аренд нет.\n\nЧтобы выбрать лот, напиши «аренда».")
         else:
             await reply(update, "🛍 <b>Твои аренды</b>\n" + "\n".join(
                 f"• {esc(r['title'])}: " + ("ждёт выдачи от владельца" if r["status"] == "new" else f"до конца {_left(r['until'])}")

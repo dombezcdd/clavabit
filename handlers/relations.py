@@ -160,7 +160,7 @@ async def rel_kid_ask(update, context):
         return await reply(update, f"В семье уже {KIDS_MAX} детей, это максимум 👨‍👩‍👧‍👦")
     if row["love"] < KID_COST + 100:
         return await reply(update, f"Ребёнок стоит {KID_COST} искр, а в запасе должно остаться ещё 100. "
-                                   f"Сейчас у пары {row['love']}. Пополните искры.")
+                                   f"Сейчас у пары {row['love']}. Пополни запас искр.")
     p = partner_of(row, me.id)
     state_set(f"kidreq:{p}", f"{me.id}:{time.time()}")
     kb = InlineKeyboardMarkup([[InlineKeyboardButton("👶 Да", callback_data=f"rel:kidyes:{p}"),
@@ -246,7 +246,7 @@ def top_text(cat):
     if not rows:
         return "Пока нет ни одной пары 💔"
     return f"🏆 <b>Топ по «{title}»</b>\n\n" + "\n".join(
-        f"{i}. {esc(uname(r['a']))} + {esc(uname(r['b']))} — {val(r)}" for i, r in enumerate(rows, 1))
+        f"{i}. {esc(uname(r['a']))} + {esc(uname(r['b']))} · {val(r)}" for i, r in enumerate(rows, 1))
 
 
 def top_kb(uid):
@@ -332,7 +332,7 @@ async def handle_relation(update, context, low):
                 f"({fmt_dur(time.time() - r['since'])})" for i, r in enumerate(rows, 1)))
         return True
 
-    await say("📊 Выберите категорию для топа отношений:", None, top_kb(me.id))
+    await say("📊 Выбери категорию рейтинга пар.", None, top_kb(me.id))
     return True
 
 
@@ -389,7 +389,7 @@ async def on_rel_btn(update, context):
     if kind == "topback":
         await q.answer()
         try:
-            await q.edit_message_text("📊 Выберите категорию для топа отношений:", reply_markup=top_kb(uid))
+            await q.edit_message_text("📊 Выбери категорию рейтинга пар.", reply_markup=top_kb(uid))
         except Exception:
             pass
         return
@@ -460,7 +460,7 @@ async def rel_daily(bot):
                 await send_with_pic(
                     bot, CHAT_ID,
                     f"🚨 Отношения между {names} на грани распада! Осталось {new} искр, а для содержания "
-                    f"нужно {nxt}. Срочно пополните искры («моя пара», кнопка «Купить искры» или "
+                    f"нужно {nxt}. Пополни запас искр («моя пара», кнопка «Купить искры» или "
                     f"«поцеловать», «свидание»), иначе отношения будут разрушены!", ["отн:скучаю"])
         except Exception:
             log.exception("rel_daily")

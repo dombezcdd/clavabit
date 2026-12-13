@@ -41,7 +41,7 @@ async def handle_court_text(update, context, low, text):
     if low in ("тюрьма", "заключённые", "заключенные"):
         rows = db.execute("SELECT user_id,name,jail_until FROM users WHERE jail_until>? LIMIT 20", (time.time(),)).fetchall()
         await reply(update, "🔒 <b>Тюрьма</b>\n" + "\n".join(
-            f"{link(r['user_id'], r['name'] or '?')} — ещё {fmt_minutes((r['jail_until'] - time.time()) // 60 + 1)}"
+            f"{link(r['user_id'], r['name'] or '?')} · ещё {fmt_minutes((r['jail_until'] - time.time()) // 60 + 1)}"
             for r in rows) if rows else "Тюрьма пуста 🕊")
         return True
     if low.startswith(("приговор виновен", "приговор оправдать", "отменить суд")):
@@ -125,7 +125,7 @@ def _vote_kb(cid):
 async def _case_info(update, me):
     c = active_case_of(me.id)
     if not c:
-        await reply(update, "У тебя нет открытого дела. Если тебя ограбили — нажми «Подать в суд» под сообщением об ограблении")
+        await reply(update, "У тебя нет открытого дела.\n\nЕсли тебя ограбили, нажми «Подать в суд» под сообщением об ограблении")
         return True
     await reply(update, _case_text(c), reply_markup=_vote_kb(c["id"]))
     return True

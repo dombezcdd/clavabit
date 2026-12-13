@@ -3,6 +3,7 @@
 <tg-emoji>. Premium-пользователи видят анимированные, остальные — обычные. Если Telegram не принял — шлём как было."""
 
 import logging
+import os
 import re
 
 from telegram import Bot
@@ -18,9 +19,29 @@ _TAG = re.compile(r"(<[^>]*>)")
 _orig = {}
 
 
+# Предпочитаем точное совпадение. Замены нужны только для итогов работы.
+WORK_ICONS = {
+    "💼": ("JOB", ("💻", "🧑‍💻", "🛠", "📋")),
+    "💰": ("PAY", ("🪙", "💵", "💸")),
+    "⏳": ("TIME", ("⌛", "⏰", "🕒", "⏱")),
+}
+
+
+def _work_icons():
+    for icon, (key, alternatives) in WORK_ICONS.items():
+        explicit = os.getenv(f"WORK_EMOJI_{key}", "").strip()
+        match = next((MAP[c] for c in (icon, *alternatives) if c in MAP), None)
+        if re.fullmatch(r"[1-9][0-9]{0,19}", explicit):
+            yield icon, explicit
+        elif match:
+            yield icon, match
+
+
 def _wrap(text):
-    if not MAP or not text or "<tg-emoji" in text or any(m in text for m in SKIP):
+    if not text or "<tg-emoji" in text or any(m in text for m in SKIP):
         return text
+    work = text.startswith("💼 <b>") and "💰 <b>Зарплата" in text
+    icons = dict(_work_icons()) if work else MAP
     n = [0]
 
     def sub(seg):
@@ -30,7 +51,7 @@ def _wrap(text):
             ch = seg[i]
             nxt = seg[i + 1] if i + 1 < len(seg) else ""
             key = ch + nxt if nxt == "️" else ch
-            cid = MAP.get(key) or MAP.get(ch)
+            cid = icons.get(key) or icons.get(ch)
             if cid and n[0] < MAX_REPL:
                 n[0] += 1
                 out.append(f'<tg-emoji emoji-id="{cid}">{key}</tg-emoji>')
@@ -48,12 +69,19 @@ def _patch(name, field):
     _orig[name] = fn
 
     async def wrapper(self, *a, **kw):
-        if MAP and str(kw.get("parse_mode", "")).upper() == "HTML" and kw.get(field):
-            new = dict(kw, **{field: _wrap(kw[field])})
+        if getattr(kw.get("parse_mode"), "value", kw.get("parse_mode")) == "HTML" and kw.get(field):
+            wrapped = _wrap(kw[field])
+            if wrapped == kw[field]:
+                return await fn(self, *a, **kw)
+            new = dict(kw, **{field: wrapped})
             try:
                 return await fn(self, *a, **new)
             except BadRequest as ex:
                 log.warning("премиум-эмодзи не приняты (%s): %r", name, ex)
+                if name == "send_photo":
+                    photo = kw.get("photo", a[1] if len(a) > 1 else None)
+                    if hasattr(photo, "seek") and getattr(photo, "seekable", lambda: False)():
+                        photo.seek(0)
         return await fn(self, *a, **kw)
 
     wrapper.__name__ = name
@@ -67,10 +95,12 @@ async def setup(bot):
             for x in st.stickers:
                 if x.emoji and x.custom_emoji_id:
                     MAP.setdefault(x.emoji, x.custom_emoji_id)
+                    MAP.setdefault(x.emoji.rstrip("\ufe0f"), x.custom_emoji_id)
         except Exception as ex:
             log.warning("набор %s не прочитан: %r", s, ex)
     log.info("премиум-эмодзи: загружено %d", len(MAP))
-    if MAP and not _orig:
+    log.info("Работа: доступно %d из 3 премиум-эмодзи", len(dict(_work_icons())))
+    if (MAP or dict(_work_icons())) and not _orig:
         for name, field in (("send_message", "text"), ("edit_message_text", "text"), ("send_photo", "caption"),
                             ("send_animation", "caption"), ("edit_message_caption", "caption")):
             _patch(name, field)

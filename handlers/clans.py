@@ -123,7 +123,7 @@ async def _leave(update, me):
     if not c:
         return await reply(update, "Ты не в клане")
     if c["owner"] == me.id:
-        return await reply(update, "Глава не может выйти. Передай клан невозможно — только «клан распустить»")
+        return await reply(update, "Глава не может выйти из клана или передать его.\n\nДля роспуска есть команда «клан распустить».")
     db.execute("UPDATE users SET clan_id=0 WHERE user_id=?", (me.id,))
     db.commit()
     await reply(update, f"Ты вышел из клана «{esc(c['name'])}»")
@@ -167,7 +167,7 @@ async def _disband(update, me):
     if not c or c["owner"] != me.id:
         return await reply(update, "Распустить может только глава")
     if active_war(c["id"]):
-        return await reply(update, "Идёт война или вызов — дождись конца")
+        return await reply(update, "Дождись завершения войны или ответа на вызов.")
     give_coins(me.id, c["treasury"], commit=False)
     db.execute("UPDATE users SET clan_id=0 WHERE clan_id=?", (c["id"],))
     db.execute("DELETE FROM clans WHERE id=?", (c["id"],))
@@ -228,7 +228,7 @@ async def _war_declare(update, me, arg):
     await reply(update, f"⚔️ Клан «{esc(c['name'])}» вызывает «{esc(enemy['name'])}» на войну!\n"
                         f"Ставка: {stake} {COIN} с каждой казны, победитель забирает всё. {WAR_HOURS} ч. "
                         f"Очки: сообщение +{PTS_MSG}, смена +{PTS_SHIFT}, победа в игре +{PTS_WIN}.\n"
-                        f"Ответить может глава «{esc(enemy['name'])}» — "
+                        f"Ответить может глава «{esc(enemy['name'])}» · "
                         f"{link(enemy['owner'], owner['name'] if owner else '?')} ({WAR_PENDING_MIN} мин)",
                 reply_markup=kb)
 
@@ -264,7 +264,7 @@ async def on_clan_btn(update, context):
         q.message.chat_id,
         f"⚔️ <b>Война началась!</b> «{esc(a['name'])}» против «{esc(b['name'])}»\n"
         f"Ставка {w['stake']} {COIN} с каждой стороны. Через {WAR_HOURS} ч победит клан с большим числом очков. "
-        f"Пишите сообщения, выходите на смены, выигрывайте игры! Счёт: «война»", parse_mode="HTML")
+        f"Пиши в чат, выходи на смены и побеждай в играх!\n\nЧтобы узнать счёт, напиши «война».", parse_mode="HTML")
 
 
 async def clan_tick(bot):

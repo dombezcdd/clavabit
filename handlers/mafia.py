@@ -84,11 +84,11 @@ def _lobby_kb(g):
 
 
 RULES = ("🎭 <b>Мафия</b> · от 5 до 12 игроков. Ночью выбирай ход в личке. Днём обсуждай в чате. "
-         "После голосования все видят голоса. Два раунда без хода, голоса и обсуждения — выбываешь из партии. "
-         "При выбывании есть 45 секунд на последнее слово. Город побеждает без врагов, мафия — при большинстве "
+         "После голосования все видят голоса. Если два раунда подряд ты пропускаешь ход, голосование и обсуждение, то выбываешь из партии.\n\n"
+         "При выбывании есть 45 секунд на последнее слово. Город побеждает без врагов, мафия побеждает при большинстве "
          "или паритете без одиночек. Одиночка побеждает один или вдвоём с мирным.\n\n" +
-         "\n".join(f"{v[1]} <b>{v[0]}</b> — {v[3]}" for v in ROLES.values()) +
-         "\n\n«мафия стата» — личные результаты.")
+         "\n".join(f"{v[1]} <b>{v[0]}</b> · {v[3]}" for v in ROLES.values()) +
+         "\n\n«мафия стата» · личные результаты.")
 
 
 async def handle_mafia_text(update, context, low, text):
@@ -126,8 +126,8 @@ async def handle_mafia_text(update, context, low, text):
     if not await dm(context.bot, me.id, "✅ Ты создал(а) игру в мафию. Здесь будут приходить твои роль и ходы. "
                                         "Не блокируй бота!"):
         uname = (await context.bot.get_me()).username
-        await reply(update, f"Сначала открой бота в личке и нажми Start: https://t.me/{uname}?start=mafia — "
-                            "иначе я не смогу выслать роль. Потом напиши «мафия» ещё раз")
+        await reply(update, f"Сначала открой бота в личке и нажми Start: https://t.me/{uname}?start=mafia\n\n"
+                            "Иначе я не смогу прислать роль. Затем напиши «мафия» ещё раз")
         return True
     GAMES[g.gid] = g
     CHAT_GAME[chat] = g.gid
@@ -157,11 +157,11 @@ async def _finish(bot, g, side, cancelled=False, why="Игра остановл�
         except Exception:
             pass
         return
-    reveal = "\n".join(f"{ROLES[p.role][1]} {link(p.uid, p.name)} — {ROLES[p.role][0]}" + ("" if p.alive else " ☠️")
+    reveal = "\n".join(f"{ROLES[p.role][1]} {link(p.uid, p.name)} · {ROLES[p.role][0]}" + ("" if p.alive else " ☠️")
                        for p in g.players.values())
     winners = set(g.winners(side))
     _stats_save(g, side, winners)
-    names = ", ".join(link(u, g.players[u].name) for u in winners) or "—"
+    names = ", ".join(link(u, g.players[u].name) for u in winners) or "нет победителей"
     result = {"town": "Город победил", "mafia": "Мафия победила", "solo": "Одиночка победил", "draw": "Ничья"}[side]
     await _card((bot, g.chat_id), lambda: end_card(side), key=f"maf201_end_{side}",
                       caption=f"🏁 <b>{result}</b>\nПобедители: {names}")
@@ -204,7 +204,7 @@ async def _lobby_action(q, context, g, code, u):
         await q.answer("Ты в игре!")
     elif code == "leave":
         if not g.remove(u.id):
-            return await q.answer("Хозяин не может выйти — отмени игру" if u.id == g.host else "Тебя нет в игре")
+            return await q.answer("Чтобы выйти, сначала отмени свою игру." if u.id == g.host else "Тебя нет в игре")
         await q.answer("Вышел")
     elif code in ("horror", "cancel", "start") and u.id != g.host and not has_rank(u, "ban"):
         return await q.answer("Это может только хозяин игры", show_alert=True)
@@ -373,7 +373,7 @@ async def _game_action(q, context, g, code, arg, u):
     if code == "k":
         for mate in g.mafia_team():
             if mate.uid != u.id:
-                await dm(context.bot, mate.uid, f"Цель {esc(p.name)} — <b>{esc(g.players[tgt].name)}</b>.")
+                await dm(context.bot, mate.uid, f"Цель {esc(p.name)} · <b>{esc(g.players[tgt].name)}</b>.")
 
 
 async def _hunters(bot, g, hunters):
@@ -415,7 +415,7 @@ async def _run(bot, g):
             if p.team == "mafia":
                 mates = [x for x in g.players.values() if x.team == "mafia" and x.uid != p.uid]
                 team = "\nТвоя команда: " + (", ".join(esc(x.name) + f" ({ROLES[x.role][0]})" for x in mates) or "ты один(а)")
-            await dm(bot, p.uid, f"🎭 Игра началась! Ты — <b>{ROLES[p.role][1]} {ROLES[p.role][0]}</b>.{team}\n{ROLES[p.role][3]}",
+            await dm(bot, p.uid, f"🎭 Игра началась!\n\nТвоя роль · <b>{ROLES[p.role][1]} {ROLES[p.role][0]}</b>.{team}\n{ROLES[p.role][3]}",
                      photo=(lambda r=p.role: role_card(r)), pkey=f"maf201_role_{p.role}")
         from services.xp import quest_hit
         for p in g.players.values():

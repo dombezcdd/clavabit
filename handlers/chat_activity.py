@@ -54,15 +54,16 @@ def _demo(chat):
 
 
 def _rules(chat, start):
-    return (_demo(chat) + "🎁 <b>Раздача за 48 часов</b>\n"
-            "Два разных победителя случайным образом среди участников с 200 сообщениями. "
-            "От 200 — 🧸 мишка, от 500 — 🌹 роза. Шансы равные. Флуд и повторы не считаются.\n"
-            f"Итоги {activity.finish_time(start)} по Новосибирску. Твой прогресс — «раздача».")
+    return (_demo(chat) + "🎁 <b>Раздача за 48 часов</b>\n\n"
+            "Напиши от 200 сообщений за два дня. Бот случайно выберет до двух победителей.\n\n"
+            "🧸 От 200 до 499 сообщений · мишка\n🌹 От 500 сообщений · роза\n\n"
+            "Шансы у всех равны. Флуд и повторы не считаются.\n\n"
+            f"Итоги {activity.finish_time(start)} по Новосибирску.\nЧтобы проверить прогресс, напиши «раздача».")
 
 
 def _result(row):
     lines = [_demo(row["chat"]) + f"🎁 <b>Итоги раздачи</b> · {activity.finish_time(row['start'])}",
-             f"Прошли порог: {row['eligible']}"]
+             f"\nПрошли порог · {row['eligible']}"]
     for uid, count in json.loads(row["winners"]):
         user = urow(uid)
         lines.append(f"{link(uid, user['name'] if user else str(uid))} · {count} · {activity.prize(count)}")
@@ -105,7 +106,7 @@ async def activity_tick(bot):
         if previous >= 0:
             users, ready = activity.totals(CHAT_ID)
             msg = (f"🎁 <b>Раздача</b> · прошли порог {ready} из {users} участников.\n"
-                   f"Итоги {activity.finish_time(start)} по Новосибирску. Прогресс — «раздача».")
+                   f"Итоги {activity.finish_time(start)} по Новосибирску.\n\nПроверь прогресс командой «раздача».")
         await bot.send_message(CHAT_ID, msg, parse_mode=HTML)
         with db:
             db.execute("UPDATE activity_cycles SET report=? WHERE chat=?", (slot, CHAT_ID))
@@ -148,7 +149,7 @@ async def handle_activity(update, context, low):
         author = target.from_user if target else None
         if (not author or author.is_bot or author.id == me.id or not target.text or target.sender_chat
                 or target.chat_id != chat or target.forward_origin or target.message_id <= 0):
-            await reply(update, "Ответь «цитата» на чужую фразу в чате. Один голос в день, выбор можно изменить.")
+            await reply(update, "Ответь словом «цитата» на сообщение другого участника.\n\nУ тебя один голос в день. Свой выбор можно изменить.")
         else:
             with db:
                 db.execute("INSERT INTO quote_votes VALUES(?,?,?,?) ON CONFLICT(chat,day,uid) "

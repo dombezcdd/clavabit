@@ -23,7 +23,7 @@ def fmt_top(rows):
     for i, r in enumerate(rows):
         m = medals[i] if i < 3 else f"{i + 1}."
         t = f"<b>{esc(r['tag'])}</b> " if r["tag"] else ""
-        lines.append(f"{m} {t}{esc(r['name'])} — {r['c']}")
+        lines.append(f"{m} {t}{esc(r['name'])} · {r['c']}")
     return "\n".join(lines)
 
 

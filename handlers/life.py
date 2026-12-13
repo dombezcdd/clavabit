@@ -17,7 +17,7 @@ from handlers.relations import rel_daily, rel_kid_ask, rel_kid_rename, rel_kids_
 from handlers.work import finish_task, life_job_my, life_job_quit, life_jobs_find, life_work, task_check
 from services.certificate import send_certificate
 from services.economy import give_coins
-from services.jobs import HOUSES, JOBS, JOB_GIF, PETS, PET_MAX, PET_RUNAWAY_DAYS, job_missing, load_custom_jobs, my_pets, open_task, shown_pay
+from services.jobs import HOUSES, JOBS, PETS, PET_MAX, PET_RUNAWAY_DAYS, job_missing, load_custom_jobs, my_pets, open_task
 from services.media import send_with_pic
 from services.relations import KIDS_LIST_WORDS, KID_WORDS, OFFEND_WORDS, is_married, kids_of, pair_of, spark_add, uname
 
@@ -90,12 +90,11 @@ async def on_life_btn(update, context):
         return await q.answer("Напиши что-нибудь в чат, чтобы бот тебя запомнил", show_alert=True)
     if kind == "jpg":
         from telegram import InputMediaPhoto
-        from handlers.work import jobs_page
-        from services.life_cards import jobs_card
+        from handlers.work import jobs_page, vacancies_image
         items, cap, kb, cur = jobs_page(uid, int(key) if key.isdigit() else 0)
         try:
             if q.message.photo:
-                await q.edit_message_media(InputMediaPhoto(jobs_card(items, cur), caption=cap, parse_mode=HTML), reply_markup=kb)
+                await q.edit_message_media(InputMediaPhoto(await vacancies_image(uid, items, cur), caption=cap, parse_mode=HTML), reply_markup=kb)
             else:
                 await q.edit_message_text(cap, parse_mode=HTML, reply_markup=kb)
         except Exception:
@@ -115,9 +114,6 @@ async def on_life_btn(update, context):
         db.execute("UPDATE users SET job=?, job_shifts=CASE WHEN job=? THEN job_shifts ELSE 0 END "
                    "WHERE user_id=?", (key, key, uid))
         db.commit()
-        text = (f"✅ {link(uid, row['name'])} устроился: <b>{JOBS[key][0]}</b>\n"
-                f"Зарплата {shown_pay(JOBS[key][1])} славКоин за смену. Выходи на смену словом «работать»")
-        pic, api, gif = "раб:" + key, "thumbsup", JOB_GIF.get(key)
     elif kind == "house":
         if key not in HOUSES:
             return await q.answer()
@@ -158,6 +154,8 @@ async def on_life_btn(update, context):
         await q.edit_message_reply_markup(None)
     except Exception:
         pass
+    if kind == "job":
+        return await life_job_my(update, context, hired=True)
     await send_with_pic(context.bot, chat, text, [pic], reply_to=q.message.message_id, api_cat=api,
                         gif_query=gif)
 

@@ -130,7 +130,7 @@ async def handle_codeword_admin(update, context, low, text):
         from core.utils import is_owner
         try:
             await context.bot.send_gift(user_id=update.effective_user.id, gift_id=c["gift"] or "0")
-            await reply(update, "✅ Подарок отправлен тебе — оплата и выбор подарка работают. Значит, дело в получении сообщений (проверь подключение бота и «кодовый статус»).")
+            await reply(update, "✅ Подарок отправлен. Оплата и выбор подарка работают.\n\nПроверь подключение бота и напиши «кодовый статус».")
         except Exception as ex:
             await reply(update, f"❌ Подарок не отправился: {ex}")
         return True

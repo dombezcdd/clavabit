@@ -90,6 +90,9 @@ async def _set_text(update, me, col, label, rest, rest_low):
     return True
 
 
+_form_render = asyncio.Semaphore(1)
+
+
 async def _form(update):
     t = _who(update)
     touch(t)
@@ -98,20 +101,41 @@ async def _form(update):
         await reply(update, "Не нашёл такого участника")
         return True
     c = clan_of(t.id)
-    lines = [f"📇 <b>Анкета</b> · {link(t.id, r['name'])}"]
-    for lab, col in (("Звание", "ztitle"), ("Ник", "nick"), ("Город", "city")):
-        if r[col]:
-            lines.append(f"{lab}: {esc(r[col])}")
-    if r["gender"]:
-        lines.append("Пол: " + ("мужской" if r["gender"] == "м" else "женский"))
+    from handlers.finance import _send_photo
+    from services.profile_flow import background
+    from services.flow_details import form_card
+    name = r["nick"] or r["name"] or "Участник"
+    sub = "   ·   ".join(filter(None, ("@" + r["username"] if r["username"] else "", r["ztitle"])))
+    facts = []
+    if r["city"]:
+        facts.append(("Город", r["city"]))
     if r["bday"]:
-        lines.append(f"День рождения: {esc(r['bday'])}")
+        facts.append(("День рождения", r["bday"]))
+    if r["gender"]:
+        facts.append(("Пол", "Мужской" if r["gender"] == "м" else "Женский"))
+    lines = [f"📇 <b>Анкета</b> · {link(t.id, r['name'])}", ""]
+    for lab, col in (("Звание", "ztitle"), ("Ник", "nick")):
+        if r[col]:
+            lines.append(f"{lab} · {esc(r[col])}")
+    lines.extend(f"{label} · {esc(value)}" for label, value in facts)
     if c:
-        lines.append(f"Клан: «{esc(c['name'])}»")
-    lines.append(f"Репутация: ✨ {r['rep']}")
-    if len(lines) == 2:
-        lines.append("Пока пусто. Заполнить: «звание …», «ник …», «мой город …», «мой др 15.03», «мойпол м/ж»")
-    await reply(update, "\n".join(lines))
+        lines.append(f"Клан · «{esc(c['name'])}»")
+    if len(lines) == 2 and t.id == update.effective_user.id:
+        lines.extend(["В анкете пока нет данных.", "",
+                      "Добавь то, чем хочешь поделиться. Например, напиши «ник Алекс» или «звание Художник».",
+                      "", "Другие команды · «мой город …», «мой др 15.03», «мойпол м/ж».",
+                      "Эти данные увидят участники чата.", ""])
+    lines.append(f"Репутация · ✨ {r['rep']}")
+    caption = "\n".join(lines)
+    try:
+        async with _form_render:
+            data = await asyncio.to_thread(form_card, name=name, subtitle=sub, clan=c["name"] if c else "",
+                                           rep=r["rep"] or 0, facts=facts, background=background(t.id))
+    except Exception:
+        log.exception("Не удалось создать анкету")
+        await reply(update, caption)
+        return True
+    await _send_photo(update.effective_message, data, caption)
     return True
 
 

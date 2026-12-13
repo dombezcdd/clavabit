@@ -58,7 +58,7 @@ async def cmd_set_welcome(update, context):
 async def cmd_set_rules(update, context):
     t = " ".join(context.args or []).strip()
     if not t:
-        return await reply(update, "Формат: установить правила Текст правил (выкл — убрать)")
+        return await reply(update, "Напиши «установить правила Текст правил».\n\nЧтобы убрать правила, напиши «установить правила выкл».")
     state_set("rules", "" if t.lower() in ("выкл", "off") else t[:1500])
     await reply(update, "✅ Правила сохранены. Участники смотрят их словом «правила».")
 

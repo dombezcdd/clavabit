@@ -65,7 +65,7 @@ def _biz_catalog():
     lines = ["🏪 <b>Бизнес</b> · цена открытия или улучшения и прибыль за 3 ч"]
     for i, t in enumerate(TIERS, 1):
         lines.append(f"{i}. {t.name} · {t.price} → +{t.profit} {COIN}")
-    lines.append("\nНапиши «купить бизнес», чтобы открыть ларёк. Потом — «улучшить бизнес». "
+    lines.append("\nНапиши «купить бизнес», чтобы открыть ларёк. Затем напиши «улучшить бизнес». "
                  "Касса копит прибыль без лимита, даже когда ты офлайн. Зарплаты и обслуживание уже вычтены.")
     return "\n".join(lines)
 
@@ -83,7 +83,7 @@ def _biz_view(me, b, notice="", details=""):
     lines = [notice, f"{link(me.id, disp(me))} · <b>{b.tier.name}</b> · в кассе {b.cash} {COIN}",
              f"Начисление +{t.profit} в {label} · каждые 3 ч"]
     if t != b.tier:
-        lines.append(f"Текущий период — «{t.name}». Далее +{b.tier.profit} за 3 ч.")
+        lines.append(f"Сейчас · «{t.name}».\nСледующее начисление · +{b.tier.profit} за 3 ч.")
     rows = []
     if details == "cost":
         lines.append(f"Выручка {t.sales} − зарплаты {t.wages} − обслуживание {t.upkeep} "
@@ -480,7 +480,7 @@ async def _top(update):
         return True
     lines = ["🏆 <b>Топ инвесторов</b> (прибыль от продаж)"]
     for i, r in enumerate(rows, 1):
-        lines.append(f"{i}. <b>{esc(r['name'] or '?')}</b> — {'+' if r['profit'] >= 0 else ''}{r['profit']} {COIN}")
+        lines.append(f"{i}. <b>{esc(r['name'] or '?')}</b> · {'+' if r['profit'] >= 0 else ''}{r['profit']} {COIN}")
     await reply(update, "\n".join(lines))
     return True
 

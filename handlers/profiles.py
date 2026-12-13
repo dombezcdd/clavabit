@@ -39,7 +39,7 @@ async def send_profile(update, context, u):
     if gate == 0:
         return
     if gate:
-        return await reply(update, f"⏳ Слишком часто. Попробуйте позже, через {gate} сек")
+        return await reply(update, "⏳ Подожди минуту и снова напиши «профиль».")
     from telegram import InlineKeyboardButton, InlineKeyboardMarkup
     from core.logger import log
     from services.profile_flow import card as flow_card
@@ -66,19 +66,27 @@ async def cmd_me(update, context):
 @group_only
 async def cmd_top(update, context):
     rows = top_rows(today(), today())
-    await reply(update, "📊 <b>Топ дня</b>\n" + fmt_top(rows) if rows else "Пока тишина 🤫")
+    await reply(update, "📊 <b>Топ дня</b>\n\n" + fmt_top(rows) if rows else "Пока тишина 🤫")
 
 
 @group_only
 async def cmd_week(update, context):
     rows = top_rows(week_start(), today())
-    await reply(update, "📅 <b>Топ недели</b>\n" + fmt_top(rows) if rows else "Пока тишина 🤫")
+    await reply(update, "📅 <b>Топ недели</b>\n\n" + fmt_top(rows) if rows else "Пока тишина 🤫")
 
 
 @group_only
 async def cmd_month(update, context):
     rows = top_rows(month_start(), today())
-    await reply(update, "🗓 <b>Топ месяца</b>\n" + fmt_top(rows) if rows else "Пока тишина 🤫")
+    await reply(update, "🗓 <b>Топ месяца</b>\n\n" + fmt_top(rows) if rows else "Пока тишина 🤫")
+
+
+def _points(n):
+    if 11 <= n % 100 <= 14:
+        return "баллов"
+    if n % 10 == 1:
+        return "балл"
+    return "балла" if n % 10 in (2, 3, 4) else "баллов"
 
 
 @group_only
@@ -87,8 +95,8 @@ async def cmd_quiztop(update, context):
                       "ORDER BY quiz_pts DESC LIMIT 10").fetchall()
     if not rows:
         return await reply(update, "Пока никто не отвечал правильно 🧠")
-    await reply(update, "🧠 <b>Рейтинг викторины</b>\n" + "\n".join(
-        f"{i + 1}. {esc(r['name'])} — {r['quiz_pts']}" for i, r in enumerate(rows)))
+    await reply(update, "🧠 <b>Рейтинг викторины</b>\n\n" + "\n".join(
+        f"{i + 1}. {esc(r['name'])} · {r['quiz_pts']} {_points(r['quiz_pts'])}" for i, r in enumerate(rows)))
 
 
 @group_only
@@ -98,19 +106,19 @@ async def cmd_quests(update, context):
     prog = progress(uid, d)
     done = {r["qid"] for r in db.execute(
         "SELECT qid FROM quest_done WHERE day=? AND user_id=?", (d, uid))}
-    lines = ["📜 <b>Квесты на сегодня</b>"]
+    lines = ["📜 <b>Квесты на сегодня</b>", ""]
     for qid, target in quests_for(d, uid):
         mark = "✅" if qid in done else "▫️"
         lines.append(f"{mark} {QUEST_TITLES[qid].format(n=target)} "
                      f"({min(prog[qid], target)}/{target})")
-    lines.append(f"\nНаграда: +{QUEST_XP} опыта за квест, +{QUEST_ALL_BONUS_XP} за все три.")
+    lines.append(f"\nНаграда: +{QUEST_XP} опыта за квест, +{QUEST_ALL_BONUS_XP} за все квесты дня.")
     from services.vip import VIP_QUEST_XP, is_vip
     if is_vip(uid):
         from services.xp import vip_quests_for
-        lines.append("\n👑 <b>VIP-квесты</b>")
+        lines.append("\n👑 <b>VIP-квесты</b>\n")
         for qid, target in vip_quests_for(d, uid):
             mark = "✅" if ("V" + qid) in done else "▫️"
             lines.append(f"{mark} {QUEST_TITLES[qid].format(n=target)} ({min(prog[qid], target)}/{target}) · +{VIP_QUEST_XP} опыта")
     else:
-        lines.append("\n👑 С VIP есть 2 особых квеста: «вип»")
+        lines.append("\n👑 С VIP тебе доступны ещё два квеста.\n\nНапиши «вип», чтобы узнать подробности.")
     await reply(update, "\n".join(lines))

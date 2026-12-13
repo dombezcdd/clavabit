@@ -30,7 +30,7 @@ def pic_key(name):
 
 def pic_names_text():
     return ("РП-действия: " + ", ".join(RP) + "\n\nОтношения (пиши с «отн »):\n" +
-            "\n".join(f"отн {k} — {v}" for k, v in REL_EVENTS.items()) +
+            "\n".join(f"отн {k} · {v}" for k, v in REL_EVENTS.items()) +
             "\n\nРаботы: " + ", ".join("раб " + k for k in JOBS) +
             "\nДома: " + ", ".join("дом " + k for k in HOUSES) +
             "\nПитомцы: " + ", ".join("пет " + k for k in PETS) + ", пет кормление")
@@ -73,15 +73,15 @@ async def cmd_pic_list(update, context):
         "SELECT action, COUNT(*) c FROM rp_media GROUP BY action")}
     lines = ["🖼 <b>Картинки (сколько загружено)</b>", "<b>РП:</b>"]
     for k in RP:
-        lines.append(f"• {k} — {counts.get(k, 0)}" + ("" if counts.get(k) else " (будет гифка из интернета)"))
+        lines.append(f"• {k} · {counts.get(k, 0)}" + ("" if counts.get(k) else " (будет гифка из интернета)"))
     lines.append("<b>Отношения:</b>")
     for k in REL_EVENTS:
-        lines.append(f"• отн {k} — {counts.get('отн:' + k, 0)}")
+        lines.append(f"• отн {k} · {counts.get('отн:' + k, 0)}")
     lines.append("<b>Работы, дома, питомцы:</b>")
     for pref, table in (("раб", JOBS), ("дом", HOUSES), ("пет", PETS)):
         for k in table:
             if counts.get(pref + ":" + k):
-                lines.append(f"• {pref} {k} — {counts[pref + ':' + k]}")
+                lines.append(f"• {pref} {k} · {counts[pref + ':' + k]}")
     lines.append("(остальные пустые: бот пришлёт подходящую гифку или просто текст)")
     await reply(update, "\n".join(lines))
 

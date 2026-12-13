@@ -40,8 +40,8 @@ async def cmd_promote(update, context):
             rest.append(a)
     if rank is None or rank > MAX_RANK:
         return await reply(update, "Формат: «повысить 2» ответом на сообщение или "
-                                   "«повысить 2 @юзернейм». Ранг от 1 до 8, 0 — снять ранг.\n" +
-                                   "\n".join(f"{k} — {v}" for k, v in ADMIN_TITLES.items()))
+                                   "«повысить 2 @юзернейм». \nУкажи ранг от 1 до 8. Чтобы снять ранг, укажи 0.\n" +
+                                   "\n".join(f"{k} · {v}" for k, v in ADMIN_TITLES.items()))
     await _set_rank(update, context, rank, rest)
 
 
@@ -56,7 +56,7 @@ async def cmd_access(update, context):
     if not args:
         lines = ["🔐 <b>Доступ к командам</b> (с какого ранга и выше)"]
         for k in DEFAULT_RANKS:
-            lines.append(f"• {k} — {required_rank(k)} ({rank_title(required_rank(k))})")
+            lines.append(f"• {k} · {required_rank(k)} ({rank_title(required_rank(k))})")
         lines.append("\nИзменить: «дк мут 2». Выдать ранг человеку: «повысить 2» ответом на сообщение.")
         return await reply(update, "\n".join(lines))
     if len(args) < 2 or not args[-1].isdigit():
@@ -84,11 +84,11 @@ async def cmd_admins(update, context):
                       "ORDER BY arank DESC, name").fetchall()
     lines = ["👮 <b>Админы по рангам</b>"]
     if only is None or only == MAX_RANK:
-        lines.append(f"{MAX_RANK} — {rank_title(MAX_RANK)}: @{OWNER_USERNAME} (владелец)")
+        lines.append(f"{MAX_RANK} · {rank_title(MAX_RANK)}: @{OWNER_USERNAME} (владелец)")
     for r in rows:
         if only is not None and r["arank"] != only:
             continue
-        lines.append(f"{r['arank']} — {rank_title(r['arank'])}: {link(r['user_id'], r['name'])}")
+        lines.append(f"{r['arank']} · {rank_title(r['arank'])}: {link(r['user_id'], r['name'])}")
     if len(lines) == 1:
         lines.append("Пока никого. Выдать ранг: «повысить 2» ответом на сообщение.")
     await reply(update, "\n".join(lines))

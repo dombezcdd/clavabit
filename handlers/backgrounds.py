@@ -1,4 +1,4 @@
-"""Настройка только своей карточки в обычной личке с ботом."""
+"""Общий фон личных карточек. Предпросмотр и подтверждение только в личке."""
 import asyncio
 import re
 import secrets
@@ -8,34 +8,43 @@ from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup as K
 from telegram.error import TelegramError
 from telegram.ext import CallbackQueryHandler, MessageHandler, filters
 
-from config import ALLOWED
+from config import ALLOWED, OWNER_ID
 from core.antispam import cooldown
 from core.ranks import in_chat
-from core.utils import touch
+from core.utils import find_by_username, touch, urow
+from database.state import state_get
 from services import profile_flow as flow
 from services.flow_art import PRESETS, prepare_photo
 
 DRAFT = "flow_draft"
 CONSENT = "flow_photo_until"
-# Не сохраняем загруженные файлы в user_data, БД или на диске до подтверждения.
 _drafts = {}
 _uploads = asyncio.Semaphore(2)
+TARGET = r"(?:@[a-zA-Z0-9_]{1,32}|[1-9][0-9]{0,15})"
 
 
 def register(app):
     private = filters.ChatType.PRIVATE & filters.UpdateType.MESSAGE
-    command = filters.Regex(r"(?i)^(?:/start\s+flow|(?:/fon|фон)(?:\s+#[0-9a-f]{6})?)\s*$")
+    command = filters.Regex(
+        r"(?i)^(?:/start\s+flow|/fon|фоны|фон(?:\s+#[0-9a-f]{6})?|установить фон|"
+        r"(?:выдать|забрать) фон(?:\s+\S+)?)\s*$")
     upload = filters.CaptionRegex(r"(?i)^\s*фон\s*$")
     app.add_handler(MessageHandler(private & filters.TEXT & command, show))
     app.add_handler(MessageHandler(private & filters.PHOTO & upload, photo, block=False))
     app.add_handler(CallbackQueryHandler(button, pattern=r"^flow:"))
 
 
-def _keyboard():
+def _owner(uid):
+    return str(uid) == str(OWNER_ID or state_get("owner_id") or "")
+
+
+def _keyboard(uid):
     colors = [B(label, callback_data="flow:" + key) for key, (label, _) in PRESETS.items()]
-    return K([colors[:2], colors[2:],
-              [B("Свой цвет", callback_data="flow:color"), B("Своё фото", callback_data="flow:photo")],
-              [B("Вернуть Flow", callback_data="flow:reset")]])
+    rows = [colors[:2], colors[2:]]
+    if _owner(uid):
+        rows.extend([[B("Себе", callback_data="flow:photo"), B("Выдать фон", callback_data="flow:give")],
+                     [B("Свой цвет", callback_data="flow:color"), B("Забрать фон", callback_data="flow:take")]])
+    return K(rows + [[B("Вернуть Flow", callback_data="flow:reset")]])
 
 
 async def _member(bot, uid):
@@ -63,38 +72,91 @@ def _forget(uid, token=None):
         _drafts.pop(uid, None)
 
 
-async def _preview(msg, context, uid, value):
+def _clear(uid, context):
+    context.user_data.pop(DRAFT, None)
+    context.user_data.pop(CONSENT, None)
+    _forget(uid)
+
+
+def _target(value):
+    if not re.fullmatch(TARGET, value):
+        return None
+    row = find_by_username(value) if value.startswith("@") else urow(int(value))
+    return row["user_id"] if row else None
+
+
+def _label(uid):
+    row = urow(uid)
+    return (("@" + row["username"] if row["username"] else row["name"]) + f" · ID {uid}"
+            if row else f"ID {uid}")
+
+
+async def _preview(msg, context, uid, target, value, restricted=False, remove=False):
+    if (restricted or target != uid or value[1] is not None) and not _owner(uid):
+        return
     _forget(uid)
     token = secrets.token_hex(6)
     if len(_drafts) >= 24:
         _forget(next(iter(_drafts)))
-    _drafts[uid] = (token, value, time.monotonic() + 300)
+    _drafts[uid] = (token, value, time.monotonic() + 300, target, restricted, remove)
     asyncio.get_running_loop().call_later(300, _forget, uid, token)
-    kb = K([[B("Сохранить", callback_data="flow:save:" + token),
+    kb = K([[B("Снять фон" if remove else "Сохранить", callback_data="flow:save:" + token),
              B("Отмена", callback_data="flow:cancel:" + token)]])
     try:
-        card = await flow.card(context.bot, uid, value)
-        await msg.reply_photo(card, caption="Предпросмотр · выбор действует 5 минут", reply_markup=kb,
-                              protect_content=True)
+        card = await flow.card(context.bot, target, value)
+        if _drafts.get(uid, (None,))[0] != token:
+            return
+        title = "Снять фото и вернуть обычный фон?" if remove else "Сохранить фон для всех карточек?"
+        await msg.reply_photo(card, caption=f"{title}\n\n{_label(target)}\nНа подтверждение есть 5 минут.",
+                              reply_markup=kb, protect_content=True)
     except Exception:
         _forget(uid, token)
         await msg.reply_text("Предпросмотр недоступен. Фон не изменён.")
+
+
+async def _request(msg, context, uid, target):
+    if not _owner(uid):
+        return await msg.reply_text("Загружать фото может только владелец. Выбери готовый фон через /fon.")
+    if not flow.uploads_enabled():
+        return await msg.reply_text("Проверка фото не подключена. Пока доступны готовые фоны.",
+                                    reply_markup=_keyboard(uid))
+    context.user_data[CONSENT] = (time.monotonic() + 300, target)
+    await msg.reply_text(
+        f"Фото для карточек · {_label(target)}\n\n"
+        "В течение 5 минут пришли одно горизонтальное фото с подписью «фон». "
+        "Оптимальный размер 1000 × 460. Края обрежутся, текст будет слева.\n\n"
+        "Без контента 18+. Отправляя фото, ты соглашаешься передать обрезанную картинку "
+        "в OpenAI для проверки. Перед сохранением ты увидишь результат.\n\nДля отмены напиши /fon.")
 
 
 async def show(update, context):
     uid = await _me(update, context)
     if uid is None:
         return
-    context.user_data.pop(DRAFT, None)
-    context.user_data.pop(CONSENT, None)
+    _clear(uid, context)
     msg = update.message
-    value = msg.text.strip().split()[-1]
-    if value.startswith("#"):
-        if not cooldown(("flow_preview", uid), 2):
-            return await msg.reply_text("Подожди пару секунд.")
-        return await _preview(msg, context, uid, (value[1:].upper(), None))
-    await msg.reply_text("Фон профиля Flow\nВыбери оттенок волны или загрузи своё фото. "
-                         "Перед сохранением ты увидишь карточку.", reply_markup=_keyboard())
+    cmd = msg.text.strip().lower()
+    value = cmd.split()[-1]
+    if cmd.startswith(("выдать фон", "забрать фон", "установить фон", "фон #")) or value.startswith("#"):
+        if not _owner(uid):
+            return await msg.reply_text("Эта команда доступна владельцу. Выбери готовый фон через /fon.")
+        if cmd == "установить фон":
+            return await _request(msg, context, uid, uid)
+        if re.fullmatch(r"фон\s+#[0-9a-f]{6}", cmd):
+            return await _preview(msg, context, uid, uid, (value[1:].upper(), None), restricted=True)
+        if value == "фон":
+            return await msg.reply_text(f"Укажи @ник или ID. Например, «{cmd} @username».")
+        target = _target(value)
+        if not target or not await _member(context.bot, target):
+            return await msg.reply_text("Не нашёл участника в чате. Проверь @ник или укажи числовой ID.")
+        if cmd.startswith("забрать"):
+            if not flow.background(target)[1]:
+                return await msg.reply_text("У этого участника уже обычный фон.")
+            return await _preview(msg, context, uid, target, flow.DEFAULT, restricted=True, remove=True)
+        return await _request(msg, context, uid, target)
+    await msg.reply_text("Фоны Flow\n\nВыбери фон для профиля, анкеты и работы. Сначала увидишь превью.\n\n"
+                         "Если сейчас установлено фото, сохранение обычного фона заменит его.",
+                         reply_markup=_keyboard(uid))
 
 
 async def button(update, context):
@@ -105,47 +167,56 @@ async def button(update, context):
         return
     msg = q.message
     action, _, token = q.data[5:].partition(":")
-    context.user_data.pop(DRAFT, None)
-    context.user_data.pop(CONSENT, None)
     if action in ("save", "cancel"):
         pending = _drafts.get(uid)
         if not pending or pending[0] != token or pending[2] <= time.monotonic():
-            return await msg.reply_text("Этот вариант уже неактуален. Открой /fon ещё раз.")
+            return await msg.reply_text("Это превью устарело. Открой /fon ещё раз.")
+        _, value, _, target, restricted, remove = pending
+        _forget(uid, token)
         if action == "save":
-            flow.save_background(uid, pending[1])
-        _forget(uid)
+            if (restricted or target != uid or value[1] is not None) and not _owner(uid):
+                return await msg.reply_text("Недостаточно прав. Фон не изменён.")
+            if target != uid and not await _member(context.bot, target):
+                return await msg.reply_text("Участие в чате не подтверждено. Фон не изменён.")
+            if remove and not flow.background(target)[1]:
+                return await msg.reply_text("У участника уже обычный фон.")
+            flow.save_background(target, value)
+            _forget(target)
         try:
             await q.edit_message_reply_markup(reply_markup=None)
         except TelegramError:
             pass
-        return await msg.reply_text("Готово! Новый фон появится при следующем запросе профиля."
-                                    if action == "save" else "Отменено. Фон не изменён.")
-    if action == "color":
-        return await msg.reply_text("Пришли цвет волны в формате «фон #8654E0».")
-    if action == "photo":
-        if not flow.uploads_enabled():
-            return await msg.reply_text("Проверка фото пока не подключена. Выбери цвет или готовый фон.",
-                                        reply_markup=_keyboard())
-        context.user_data[CONSENT] = time.monotonic() + 300
-        return await msg.reply_text(
-            "Пришли одно горизонтальное фото с подписью «фон» в течение 5 минут. "
-            "Лучше всего подходит размер 1000 × 460. Края обрежутся, текст будет слева.\n\n"
-            "Без контента 18+. Отправляя фото, ты соглашаешься передать обрезанную картинку "
-            "в OpenAI для проверки. Она появится в профиле только после сохранения. "
-            "Чтобы отменить, отправь /fon.")
+        if action == "cancel":
+            return await msg.reply_text("Отменено. Фон не изменён.")
+        result = "Фото снято" if remove else "Фон сохранён"
+        return await msg.reply_text(f"✅ {result} · {_label(target)}\n\n"
+                                    "Изменения появятся при следующем открытии профиля, анкеты или работы.")
+    _clear(uid, context)
+    if action in ("color", "photo", "give", "take"):
+        if not _owner(uid):
+            return await msg.reply_text("Выбери один из готовых фонов через /fon.")
+        if action == "photo":
+            return await _request(msg, context, uid, uid)
+        hint = {"color": "фон #8654E0", "give": "выдать фон @username", "take": "забрать фон @username"}
+        return await msg.reply_text(f"Напиши «{hint[action]}»." + ("" if action == "color" else " Вместо @ника можно указать ID."))
     if action in PRESETS or action == "reset":
         if not cooldown(("flow_preview", uid), 2):
             return await msg.reply_text("Подожди пару секунд.")
         choice = flow.DEFAULT if action == "reset" else (PRESETS[action][1], None)
-        await _preview(msg, context, uid, choice)
+        await _preview(msg, context, uid, uid, choice)
 
 
 async def photo(update, context):
     msg = update.message
-    if msg.business_connection_id:
+    if getattr(msg, "business_connection_id", None):
         return
-    if context.user_data.pop(CONSENT, 0) <= time.monotonic():
-        return await msg.reply_text("Сначала выбери /fon → «Своё фото».")
+    user = update.effective_user
+    if not user or not _owner(user.id):
+        return await msg.reply_text("Загружать фото может только владелец. Готовые фоны доступны через /fon.")
+    consent = context.user_data.pop(CONSENT, None)
+    if not isinstance(consent, tuple) or consent[0] <= time.monotonic():
+        return await msg.reply_text("Сначала открой /fon и выбери «Себе» или «Выдать фон».")
+    target = consent[1]
     ticket = secrets.token_hex(6)
     context.user_data[DRAFT] = ticket
     uid = await _me(update, context)
@@ -175,4 +246,4 @@ async def photo(update, context):
         return await msg.reply_text("Не удалось проверить фото. Фон не изменён. Попробуй позже через /fon.")
     if ok is not True:
         return await msg.reply_text("Фото не прошло проверку. Выбери другую картинку через /fon.")
-    await _preview(msg, context, uid, (flow.DEFAULT[0], img))
+    await _preview(msg, context, uid, target, (flow.DEFAULT[0], img), restricted=True)

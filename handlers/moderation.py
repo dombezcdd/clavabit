@@ -96,7 +96,7 @@ async def cmd_mutelist(update, context):
     lines = ["🔇 <b>Список мута</b>"]
     for i, r in enumerate(rows, 1):
         left = int((r["until"] - time.time()) // 60) + 1
-        lines.append(f"{i}. {link(r['user_id'], r['name'])} — осталось {fmt_minutes(left)}\n"
+        lines.append(f"{i}. {link(r['user_id'], r['name'])} · осталось {fmt_minutes(left)}\n"
                      f"    причина: {esc(r['reason'] or 'не указана')} · выдал: {esc(r['by_name'])}")
     await reply(update, "\n".join(lines))
 
@@ -182,7 +182,7 @@ async def cmd_stat(update, context):
                 f"Сегодня: {msgs_d} сообщ., активных: {act_d}\n"
                 f"За 7 дней: {msgs_w} сообщ., активных: {act_w}\n"
                 f"Всего участников в базе: {known}, в созыве: {reg}\n\n"
-                f"<b>Топ-5 недели</b>\n" + (fmt_top(rows) if rows else "—"))
+                f"<b>Топ-5 недели</b>\n" + (fmt_top(rows) if rows else "Пока нет данных"))
 
 
 @need("слова дня")
@@ -322,6 +322,6 @@ async def handle_warn_period(update, context, low):
     parts = low.split()
     if len(parts) > 2 and parts[2].isdigit() and 1 <= int(parts[2]) <= 365:
         state_set("warn_days", parts[2])
-    await reply(update, f"⏳ Варн по умолчанию сгорает через {warn_days()} дн.\n«варн срок N» — изменить (дни)\n"
+    await reply(update, f"⏳ Варн по умолчанию сгорает через {warn_days()} дн.\n\nЧтобы изменить срок, напиши «варн срок N». Укажи число дней вместо N.\n"
                         "Свой срок: «варн @юз 7д причина»")
     return True

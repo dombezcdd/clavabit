@@ -122,7 +122,7 @@ async def handle_joinreq_admin(update, context, low, text):
         state_set("joinreq_text", t)
         await reply(update, "✅ Приветствие сохранено. Название канала подставится вместо {chat}" if t else "✅ Вернул приветствие по умолчанию")
     else:
-        lines = [f"{k} — {'включён' if approved_id(k) else 'выключен'}" for k in options]
+        lines = [f"{k} · {'включён' if approved_id(k) else 'выключен'}" for k in options]
         await reply(update, "📥 Автоприём\n" + "\n".join(lines)
                     + "\nУкажи сообщество: «заявки вкл канал», «заявки выкл чат»."
                     + "\n«заявки выкл» отключает везде. «заявки текст …» меняет приветствие.")

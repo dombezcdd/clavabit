@@ -114,7 +114,7 @@ async def _sick_list(update):
                       (time.time(),)).fetchall()
     if not rows:
         return await reply(update, "Все здоровы 🎉") or True
-    lines = ["🤒 <b>Больные</b>"] + [f"{link(r['user_id'], r['name'] or '?')} — ещё {fmt_minutes((r['sick_until'] - time.time()) // 60 + 1)}"
+    lines = ["🤒 <b>Больные</b>"] + [f"{link(r['user_id'], r['name'] or '?')} · ещё {fmt_minutes((r['sick_until'] - time.time()) // 60 + 1)}"
                                    for r in rows]
     await reply(update, "\n".join(lines))
     return True
