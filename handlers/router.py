@@ -208,6 +208,9 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     if await check_ladder(update, context):
         return
+    from handlers.party import handle_party
+    if await handle_party(update, context, low):
+        return
     if low == "последнее слово" or low.startswith("последнее слово "):
         return await last_word(update, text)
     hub_page = {"сегодня": "today", "мой день": "today", "настройки": "settings",

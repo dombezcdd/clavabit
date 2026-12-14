@@ -285,6 +285,7 @@ def _day_runs(uid, day):
 
 def _day_runs_add(uid, day):
     from database.db import db
+    db.execute("CREATE TABLE IF NOT EXISTS game_runs(user_id INTEGER, day TEXT, n INTEGER, PRIMARY KEY(user_id, day))")
     db.execute("INSERT INTO game_runs(user_id,day,n) VALUES(?,?,1) "
                "ON CONFLICT(user_id,day) DO UPDATE SET n=n+1", (uid, day))
     db.execute("DELETE FROM game_runs WHERE day<>?", (day,))
@@ -322,6 +323,10 @@ def game_launch(chat_id, uid, kind):
         return False, f"Игры можно запускать раз в {GAME_COOLDOWN} сек. Подожди ещё {int(wait) + 1} сек."
     GAME_LAST[chat_id] = time.time()
     _day_runs_add(uid, day)
+    if kind in ("croc", "bunker"):
+        # Фазы и завершение этих игр контролирует handlers.party.
+        GAMES[chat_id] = {"kind":kind, "starter":uid, "until":float("inf")}
+        return True, ""
     g = {"kind": kind, "starter": uid, "until": time.time() + GAME_SEC}
     if kind == "number":
         g["n"] = random.randint(1, 100)
@@ -378,6 +383,8 @@ def game_launch(chat_id, uid, kind):
 
 def games_kb():
     return InlineKeyboardMarkup([
+        [InlineKeyboardButton("🐊 Крокодил", callback_data="party:start:croc"),
+         InlineKeyboardButton("🚪 Бункер", callback_data="party:start:bunker")],
         [InlineKeyboardButton("🔢 Угадай число", callback_data="game:number"),
          InlineKeyboardButton("🔤 Анаграмма", callback_data="game:scramble")],
         [InlineKeyboardButton("⚡️ Кто быстрее", callback_data="game:speed"),
@@ -422,7 +429,7 @@ async def games_text(update, context, clean, text):
         return True
     if clean in GAME_LIST_WORDS:
         await reply(update, "🎮 <b>Мини-игры</b> для всех участников\n"
-                            "Нажми кнопку или напиши: «угадай число», «анаграмма», «кто быстрее», «виселица», «быстрый счёт», «угадай эмодзи», «слова».\n"
+                            "Нажми кнопку или напиши: «крокодил», «бункер», «угадай число», «анаграмма», «кто быстрее», «виселица», «быстрый счёт», «угадай эмодзи», «слова».\n"
                             "Остановить: «стоп игра». Рейтинг побед: «топ игр»",
                     reply_markup=games_kb())
         return True

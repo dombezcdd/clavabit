@@ -10,6 +10,9 @@ from handlers.miniapp import claim_from_start
 async def cmd_start(update, context):
     private = update.effective_chat.type == "private"
     args = getattr(context, "args", None) or []
+    if private and args and args[0].startswith("party_"):
+        from handlers.party import private_card
+        return await private_card(update, context, args[0][6:])
     if private and args and args[0] == "settings":
         from handlers.hub import cmd_settings
         return await cmd_settings(update, context)

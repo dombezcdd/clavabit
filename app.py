@@ -108,6 +108,8 @@ async def post_init(app):
     # post_init вызывается до Application.start(). Запускаем небольшой
     # supervisor, который дождётся app.running и только затем включит scheduler.
     # Это совместимо с python-telegram-bot 22.x: у ApplicationBuilder нет post_start.
+    from handlers.party import watch
+    app.bot_data["party_clock"] = asyncio.create_task(watch(app), name="party-clock")
     app.bot_data["scheduler_supervisor"] = asyncio.create_task(
         _start_scheduler_when_running(app), name="scheduler-supervisor"
     )
@@ -126,7 +128,7 @@ async def _start_scheduler_when_running(app):
 
 async def post_stop(app):
     # Останавливаем и supervisor, и сам scheduler до закрытия event loop.
-    for key in ("scheduler_task", "scheduler_supervisor"):
+    for key in ("scheduler_task", "scheduler_supervisor", "party_clock"):
         task = app.bot_data.pop(key, None)
         if task is not None and not task.done():
             task.cancel()
@@ -154,6 +156,8 @@ def main():
     register_backgrounds(app)
     from handlers.hub import cmd_settings, cmd_today, on_hub
     app.add_handler(CallbackQueryHandler(on_hub, pattern=r"^hub:"))
+    from handlers.party import button as party_button
+    app.add_handler(CallbackQueryHandler(party_button, pattern=r"^party:"))
     app.add_handler(CommandHandler("settings", cmd_settings))
     app.add_handler(CommandHandler("today", cmd_today))
     for name, fn in (
