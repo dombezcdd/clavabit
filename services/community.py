@@ -7,14 +7,15 @@ from database.db import db
 
 
 def setup():
+    # Имя flow_votes уже занято индексом таблицы rep_log в database/db.py.
     db.executescript("""
         CREATE TABLE IF NOT EXISTS flow_prefs(
           uid INTEGER PRIMARY KEY, compact INTEGER DEFAULT 0, period TEXT DEFAULT 'day',
           reminders INTEGER DEFAULT 0, sent TEXT DEFAULT '');
-        CREATE TABLE IF NOT EXISTS flow_votes(
+        CREATE TABLE IF NOT EXISTS flow_rep_votes(
           day TEXT, giver INTEGER, target INTEGER, sign INTEGER CHECK(sign IN (-1,1)),
           PRIMARY KEY(day,giver,target));
-        CREATE INDEX IF NOT EXISTS flow_votes_user ON flow_votes(target,day);
+        CREATE INDEX IF NOT EXISTS flow_rep_votes_user ON flow_rep_votes(target,day);
         CREATE TABLE IF NOT EXISTS flow_badges(
           uid INTEGER, badge TEXT, day TEXT, PRIMARY KEY(uid,badge));
         CREATE INDEX IF NOT EXISTS flow_daily_user ON daily(user_id,day);
@@ -49,13 +50,13 @@ def change(uid, key, value):
 
 def record_vote(day, giver, target, sign):
     # Та же транзакция, что и изменение rep. Старый журнал оставляем без изменений.
-    db.execute("INSERT INTO flow_votes(day,giver,target,sign) VALUES(?,?,?,?)", (day,giver,target,sign))
+    db.execute("INSERT INTO flow_rep_votes(day,giver,target,sign) VALUES(?,?,?,?)", (day,giver,target,sign))
 
 
 def votes(uid):
     return tuple(db.execute("SELECT COUNT(CASE WHEN sign=1 THEN 1 END),"
                             "COUNT(CASE WHEN sign=-1 THEN 1 END), COUNT(DISTINCT giver) "
-                            "FROM flow_votes WHERE target=?", (uid,)).fetchone())
+                            "FROM flow_rep_votes WHERE target=?", (uid,)).fetchone())
 
 
 def ranking(uid, start, end):
