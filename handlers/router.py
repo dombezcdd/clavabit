@@ -217,9 +217,6 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if hub_page:
         from handlers.hub import show
         return await show(update, context, hub_page)
-    from handlers.team_games import start as start_team
-    if await start_team(update, context, low):
-        return
     if await handle_activity(update, context, low):
         return
     from handlers.fine import handle_fine_text

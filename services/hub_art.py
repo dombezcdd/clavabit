@@ -127,5 +127,5 @@ def pass_card(pts, level, maximum, per, left, ready, background):
     label(57,410,"Все уровни открыты" if level == maximum else f"До уровня {level+1}",24,614)
     label(940,410, "Готово" if level == maximum else f"{pts%per} / {per}",24,275,MINT,"Bold","rs")
     progress_bar(draw, 1 if level == maximum else pts%per/per)
-    _stats(label,[("Можно забрать",str(ready)),("Значки","10 и 20"),("Уровень 30","VIP · 3 дня")])
+    _stats(label,[("Можно забрать",str(ready)),("Фоны","5 и 20"),("Рамки","10 и 30")])
     return jpeg(im)

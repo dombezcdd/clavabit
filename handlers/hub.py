@@ -19,7 +19,6 @@ GUIDE = {
                "Ответь словом «профиль» или «анкета» на сообщение, чтобы посмотреть данные участника. "
                "Свой фон можно сменить в личке."),
     "chat": ("Общение", "«топ» · показатели за день, неделю или месяц\n«битва мнений» · один опрос в день\n"
-             "«лишнее» · найди лишнее слово\n«эстафета» · реши пять примеров вместе с чатом\n"
              "«пасс» · задания и награды сезона\n"
              "«правда или действие» · выбери вопрос или задание\n«раздача» · проверь свой прогресс\n\n"
              "Чтобы выбрать цитату дня, ответь словом «цитата» на чужую фразу. Можно изменить выбор."),
@@ -62,6 +61,7 @@ def _settings(uid, bot):
              for key,title in zip(PERIODS,("День","Неделя","Месяц"))],
             [button("Отключить уведомление о кассе" if pref["reminders"] else "Включить уведомление о кассе",
                     "notify0" if pref["reminders"] else "notify1")],
+            [B("Сезонные фоны и рамки", url=f"https://t.me/{bot.username}?start=style")],
             [B("Выбрать фон", url=f"https://t.me/{bot.username}?start=flow"), button("Помощь","help")]]
     return text, K(rows)
 
@@ -101,7 +101,7 @@ async def show(update, context, page="help"):
             text = f"<b>{title}</b>\n\n{body}"
             rows.insert(0,[btn("‹ Все разделы","help")])
             if page == "chat" and not private:
-                rows.insert(0,[btn("Лишнее","odd"),btn("Эстафета","relay"),btn("Пасс","pass")])
+                rows.insert(0,[btn("Пасс сезона","pass")])
         # Не показываем личный фон в общей справке по чужому запросу.
         return await present(update, text, K(rows), art.guide if not private else None, edit=edit)
     if page == "all":
@@ -213,10 +213,6 @@ async def on_hub(update, context):
         stats.change(uid,*setting)
         await q.answer("Сохранено")
         return await show(update,context,"settings")
-    if page in ("odd","relay") and not private:
-        from handlers.team_games import start
-        await q.answer()
-        return await start(update,context,"лишнее" if page=="odd" else "эстафета")
     if page=="pass" and not private:
         from handlers.passcmd import show_pass
         await q.answer()

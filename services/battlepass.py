@@ -67,7 +67,7 @@ def state(uid):
     return r["pts"], lvl, got
 
 
-DAILY = {"quote": "Проголосуй за цитату", "team": "Дай верный ответ в «Лишнем» или «Эстафете»"}
+DAILY = {"quote": "Проголосуй за цитату"}
 
 
 def completed(uid):
@@ -94,6 +94,7 @@ def daily(uid, action):
 def claim_all(uid, expected=None):
     """Отмечаем уровни и выдаём награды одной транзакцией."""
     from services.economy import give_coins
+    from services.season_style import grant
     from core.utils import today
     s = season_id()
     if expected is not None and s != expected:
@@ -120,6 +121,9 @@ def claim_all(uid, expected=None):
             elif kind == "vip":
                 db.execute("UPDATE users SET vip_until=MAX(COALESCE(vip_until,0),?)+? WHERE user_id=?",
                            (time.time(),amount*86400,uid))
+            extra = grant(uid, s, level)
+            if extra:
+                description += " + " + extra
             mask |= bit
             rewards.append(f"{level} · {description}")
         db.execute("UPDATE bpass SET claimed=? WHERE user_id=? AND season=?", (mask,uid,s))

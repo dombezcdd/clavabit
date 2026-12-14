@@ -8,6 +8,7 @@ from handlers.flow_ui import present
 from services.battlepass import (LEVELS, PTS_PER_LEVEL, claim_all, completed, DAILY, reward,
                                  season_id, season_left_days, state)
 from services.hub_art import pass_card
+from services.season_style import bonus
 
 
 async def show_pass(update, page="view", rewards=None):
@@ -17,34 +18,37 @@ async def show_pass(update, page="view", rewards=None):
     ready = level - len(got)
     season = season_id()
     left = season_left_days()
+    def prize(n):
+        extra = bonus(n)
+        return reward(n)[2] + (" + " + extra if extra else "")
     def button(title, action):
         return B(title, callback_data=f"ps:{action}:{uid}:{season}")
-    lines = [f"🎟 <b>Пасс чата</b> · {esc(disp(update.effective_user))}",
+    lines = [f"🎟 <b>Пасс чата</b> · {esc(disp(update.effective_user)[:40])}",
              f"Уровень {level}/{LEVELS} · {pts} очков · осталось дней {left}", ""]
     if rewards:
         lines.extend([f"Награды получены · {len(rewards)}", *rewards, ""])
     if page == "tasks":
         done = completed(uid)
         lines.extend([("✓ " if k in done else "▫️ ")+name+" · +20" for k,name in DAILY.items()])
-        lines += ["", "Каждое задание засчитывается один раз в день. Ещё очки дают квесты и достижения.",
+        lines += ["", "Ответь словом «цитата» на чужую фразу. Очки за голос начисляются раз в день. Ещё очки дают квесты и достижения.",
                   "Напиши «квесты», чтобы посмотреть задания дня."]
     elif page.startswith("list"):
         first = int(page[-1])*10 + 1
         for n in range(first, first+10):
             mark = "✓" if n in got else "●" if n <= level else "○"
-            lines.append(f"{mark} {n} · {reward(n)[2]}")
+            lines.append(f"{mark} {n} · {prize(n)}")
         lines.extend(["", "✓ выдано   ● доступно   ○ впереди"])
     else:
         if level < LEVELS:
-            lines += [f"До уровня {level+1} · {remaining} очк.", f"Дальше · {reward(level+1)[2]}"]
+            lines += [f"До уровня {level+1} · {remaining} очк.", f"Дальше · {prize(level+1)}"]
         else:
             lines.append("Все уровни открыты!")
-        lines += ["", "10 и 20 уровни · сезонные значки", "30 уровень · VIP на 3 дня"]
+        lines += ["", "5 · Фон «Полярная ночь»", "10 · Рамка «Орбита» и значок",
+                  "20 · Фон «Неоновый порт» и значок", "30 · Рамка «Корона» и VIP на 3 дня",
+                  "", "Забери награды до конца сезона. Оформление останется у тебя."]
     rows = [[button("Мой пасс","view"), button("Задания","tasks")],
             [button(f"{10*i+1}–{10*i+10}",f"list{i}") for i in range(3)]]
-    if page=="tasks":
-        rows.append([B("Лишнее",callback_data=f"hub:{uid}:odd"),
-                     B("Эстафета",callback_data=f"hub:{uid}:relay")])
+    rows.append([B("Примерить фоны и рамки", url=f"https://t.me/{update.get_bot().username}?start=style")])
     if ready:
         rows.insert(0,[button(f"Забрать награды · {ready}","claim")])
     cap = "\n".join(lines)

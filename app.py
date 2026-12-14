@@ -68,6 +68,8 @@ async def post_init(app):
     init_business()
     from services.community import setup as setup_community
     setup_community()
+    from services.season_style import setup as setup_style
+    setup_style()
     from services.chat_activity import setup as setup_activity
     setup_activity()
     me = await app.bot.get_me()
@@ -152,8 +154,6 @@ def main():
     register_backgrounds(app)
     from handlers.hub import cmd_settings, cmd_today, on_hub
     app.add_handler(CallbackQueryHandler(on_hub, pattern=r"^hub:"))
-    from handlers.team_games import button as team_button
-    app.add_handler(CallbackQueryHandler(team_button, pattern=r"^team:"))
     app.add_handler(CommandHandler("settings", cmd_settings))
     app.add_handler(CommandHandler("today", cmd_today))
     for name, fn in (

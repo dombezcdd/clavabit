@@ -13,6 +13,7 @@ from database.db import db
 from database.state import state_get
 from services.economy import coins_of
 from services.flow_art import render
+from services import season_style as styles
 from services.profile_bento import _clean
 
 DEFAULT = ("386EF3", None)
@@ -20,12 +21,18 @@ _render_slot = asyncio.Semaphore(1)
 
 
 def background(uid):
+    cover = styles.selected(uid)["cover"]
+    return (cover, None) if cover else base_background(uid)
+
+
+def base_background(uid):
     row = db.execute("SELECT color, photo FROM flow_backgrounds WHERE user_id=?", (uid,)).fetchone()
     return (row["color"], row["photo"]) if row else DEFAULT
 
 
 def save_background(uid, value):
     with db:
+        styles.clear(uid, "cover")
         if value == DEFAULT:
             db.execute("DELETE FROM flow_backgrounds WHERE user_id=?", (uid,))
         else:
@@ -60,12 +67,13 @@ async def _avatar(bot, uid):
         return bytes(await file.download_as_bytearray())
 
 
-async def card(bot, uid, draft=None):
+async def card(bot, uid, draft=None, *, frame=None):
     try:
         avatar = await asyncio.wait_for(_avatar(bot, uid), timeout=5)
     except Exception:
         avatar = None
     info = data(uid)
+    info["frame"] = styles.selected(uid)["frame"] if frame is None else frame
     color, photo = draft if draft is not None else background(uid)
     async with _render_slot:
         return await asyncio.to_thread(render, info, avatar, color, photo)

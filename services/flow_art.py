@@ -135,7 +135,8 @@ def _shape(canvas, kind, x, y):
 
 
 def flow_canvas(theme, photo):
-    if not re.fullmatch(r"[a-fA-F0-9]{6}", theme):
+    seasonal = re.fullmatch(r"pass-([0-9]{1,6})-(5|20)", theme)
+    if not seasonal and not re.fullmatch(r"[a-fA-F0-9]{6}", theme):
         theme = "386EF3"
     im = Image.new("RGB", SIZE, DARK)
     if photo:
@@ -146,7 +147,10 @@ def flow_canvas(theme, photo):
                 im.paste(pic.convert("RGB"), (0, 0), _mask(True))
         except (ValueError, OSError):
             photo = None
-    if not photo:
+    if not photo and seasonal:
+        from services.season_art import cover
+        im.paste(cover(*map(int, seasonal.groups())), (0, 0))
+    elif not photo:
         im.paste(_wave(theme), (0, 0))
     draw = ImageDraw.Draw(im)
     bx = 706
@@ -181,6 +185,11 @@ def render(info, avatar=None, theme="386EF3", photo=None):
 
     name = info["name"] or "Игрок"
     _avatar(im, avatar, name[0].upper()[:1])
+    frame = re.fullmatch(r"pass-([0-9]{1,6})-(10|30)", info.get("frame") or "")
+    if frame:
+        from services.season_art import border
+        ring = border(*map(int, frame.groups()))
+        im.paste(ring, (11, 11), ring)
     name, f = _fit(name, 88, 585 if info["owner"] else 640, "ExtraBold", 42)
     draw.text((52, 274), name, font=f, anchor="ls", fill=WHITE, stroke_width=int(bool(photo)), stroke_fill=DARK)
     if info["owner"]:

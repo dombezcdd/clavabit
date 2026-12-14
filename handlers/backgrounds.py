@@ -4,7 +4,7 @@ import re
 import secrets
 import time
 
-from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup as K
+from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup as K, InputMediaPhoto
 from telegram.error import TelegramError
 from telegram.ext import CallbackQueryHandler, MessageHandler, filters
 
@@ -13,7 +13,7 @@ from core.antispam import cooldown
 from core.ranks import in_chat
 from core.utils import find_by_username, touch, urow
 from database.state import state_get
-from services import profile_flow as flow
+from services import profile_flow as flow, season_style as styles
 from services.flow_art import PRESETS, prepare_photo
 
 DRAFT = "flow_draft"
@@ -29,6 +29,9 @@ def register(app):
         r"(?i)^(?:/start\s+flow|/fon|фоны|фон(?:\s+#[0-9a-f]{6})?|установить фон|"
         r"(?:выдать|забрать) фон(?:\s+\S+)?)\s*$")
     upload = filters.CaptionRegex(r"(?i)^\s*фон\s*$")
+    style_cmd = filters.Regex(r"(?i)^(?:/start\s+style|/style|оформление|рамки|сезонные фоны)\s*$")
+    app.add_handler(MessageHandler(private & filters.TEXT & style_cmd, wardrobe))
+    app.add_handler(CallbackQueryHandler(wardrobe, pattern=r"^look:"))
     app.add_handler(MessageHandler(private & filters.TEXT & command, show))
     app.add_handler(MessageHandler(private & filters.PHOTO & upload, photo, block=False))
     app.add_handler(CallbackQueryHandler(button, pattern=r"^flow:"))
@@ -40,7 +43,7 @@ def _owner(uid):
 
 def _keyboard(uid):
     colors = [B(label, callback_data="flow:" + key) for key, (label, _) in PRESETS.items()]
-    rows = [colors[:2], colors[2:]]
+    rows = [colors[:2], colors[2:], [B("Сезонные фоны и рамки", callback_data="look:open")]]
     if _owner(uid):
         rows.extend([[B("Себе", callback_data="flow:photo"), B("Выдать фон", callback_data="flow:give")],
                      [B("Свой цвет", callback_data="flow:color"), B("Забрать фон", callback_data="flow:take")]])
@@ -150,7 +153,7 @@ async def show(update, context):
         if not target or not await _member(context.bot, target):
             return await msg.reply_text("Не нашёл участника в чате. Проверь @ник или укажи числовой ID.")
         if cmd.startswith("забрать"):
-            if not flow.background(target)[1]:
+            if not flow.base_background(target)[1]:
                 return await msg.reply_text("У этого участника уже обычный фон.")
             return await _preview(msg, context, uid, target, flow.DEFAULT, restricted=True, remove=True)
         return await _request(msg, context, uid, target)
@@ -178,7 +181,7 @@ async def button(update, context):
                 return await msg.reply_text("Недостаточно прав. Фон не изменён.")
             if target != uid and not await _member(context.bot, target):
                 return await msg.reply_text("Участие в чате не подтверждено. Фон не изменён.")
-            if remove and not flow.background(target)[1]:
+            if remove and not flow.base_background(target)[1]:
                 return await msg.reply_text("У участника уже обычный фон.")
             flow.save_background(target, value)
             _forget(target)
@@ -247,3 +250,95 @@ async def photo(update, context):
     if ok is not True:
         return await msg.reply_text("Фото не прошло проверку. Выбери другую картинку через /fon.")
     await _preview(msg, context, uid, target, (flow.DEFAULT[0], img), restricted=True)
+
+
+
+async def wardrobe(update, context):
+    """Примерка не меняет профиль. Сохранение проверяет владельца и полученные уровни."""
+    q = update.callback_query
+    uid = await _me(update, context)
+    if uid is None:
+        if q:
+            await q.answer()
+        return
+    msg = update.effective_message
+    pages = styles.seasons(uid)
+    action, season, level = "view", pages[0], 0
+    if q and q.data != "look:open":
+        parts = q.data.split(":")
+        if (len(parts)!=5 or parts[1]!=str(uid) or parts[2] not in ("view","try","wear","off")
+                or not parts[3].isdigit() or not parts[4].isdigit()):
+            return await q.answer("Открой свою коллекцию через /style.")
+        action, season, level = parts[2], int(parts[3]), int(parts[4])
+        if season not in pages or (action!="view" and level not in styles.ITEMS):
+            return await q.answer("Обнови коллекцию через /style.")
+    owned = styles.owned(uid, season)
+    if action=="try" and season!=pages[0] and level not in owned:
+        return await q.answer("Этот предмет был доступен в прошлом сезоне.")
+    if q and action=="try" and not cooldown(("style_preview",uid),2):
+        return await q.answer("Подожди пару секунд перед следующей примеркой.")
+    if action=="wear":
+        if not styles.wear(uid,season,level):
+            return await q.answer("Сначала забери эту награду в пассе.",show_alert=True)
+    if action=="off":
+        from database.db import db
+        with db:
+            styles.clear(uid,styles.ITEMS[level][0])
+    if q:
+        await q.answer("Сохранено" if action in ("wear","off") else None)
+    if not q or q.data=="look:open":
+        _clear(uid,context)
+    active = styles.selected(uid)
+    def btn(text, command, n=0, page=season):
+        return B(text,callback_data=f"look:{uid}:{command}:{page}:{n}")
+    title = f"Сезон {season}  ·  В коллекции {len(owned)} из 4"
+    if action=="try":
+        slot, label = styles.ITEMS[level]
+        active[slot] = styles.token(season,level)
+        text = f"{title}\n\n{styles.bonus(level)} · уровень {level}\n"
+        rows = []
+        if level in owned:
+            text += "Примерка. Остальное оформление останется прежним."
+            rows.append([btn("Применить","wear",level)])
+        else:
+            text += "Примерка. Чтобы открыть, забери награду за этот уровень в пассе."
+        rows.append([btn("‹ Коллекция","view")])
+    else:
+        text = (title + "\n\nВыбери предмет для примерки. Фон меняется на карточках, "
+                "рамка появится вокруг аватарки в профиле.\n\n"
+                "✓ установлено  ·  🔒 ещё не получено")
+        rows = []
+        for pair in ((5,20),(10,30)):
+            line = []
+            for n in pair:
+                if n not in owned and season!=pages[0]:
+                    continue
+                slot, label = styles.ITEMS[n]
+                mark = "✓ " if active[slot]==styles.token(season,n) else ("🔒 " if n not in owned else "")
+                line.append(btn(mark+label,"try",n))
+            if line:
+                rows.append(line)
+        off = [btn(title,"off",n) for title,n in (("Вернуть свой фон",5),("Снять рамку",10))
+               if active[styles.ITEMS[n][0]]]
+        if off:
+            rows.append(off)
+        index = pages.index(season)
+        nav = [btn(f"Сезон {pages[i]}","view",0,pages[i]) for i in (index-1,index+1) if 0<=i<len(pages)]
+        if nav:
+            rows.append(nav)
+    kb = K(rows)
+    draft = (active["cover"],None) if active["cover"] else flow.base_background(uid)
+    try:
+        card = await flow.card(context.bot,uid,draft,frame=active["frame"])
+    except Exception:
+        if action=="try":
+            return await msg.reply_text("Не удалось показать примерку. Попробуй ещё раз через /style.")
+        return await msg.reply_text(text,reply_markup=kb)
+    if q and msg.photo and q.data!="look:open":
+        try:
+            return await q.edit_message_media(InputMediaPhoto(card,caption=text),reply_markup=kb)
+        except TelegramError as exc:
+            if "not modified" in str(exc):
+                return
+            card.seek(0)
+    await msg.reply_photo(card,caption=text,reply_markup=kb,protect_content=True)
