@@ -2,19 +2,40 @@
 """Генерация картинки-свидетельства."""
 
 import asyncio
+import os
 from datetime import datetime, timedelta, timezone
 
 from telegram import ReplyParameters
 
-from config import HTML, TZ_HOURS
+from config import BASE, HTML, TZ_HOURS
 from core.utils import link
 from services.relations import uname
 
 
-from services.community_art import certificate
+def _cert_font(kind, size):
+    """Совместимость с подписями NFT и старыми карточками."""
+    from PIL import ImageFont
+    names = ["cert_bold.otf", "cert_bold.ttf"] if kind == "bold" else ["cert_text.otf", "cert_text.ttf"]
+    cands = [os.path.join(BASE, n) for n in names]
+    weight = "Bold" if kind == "bold" else "Regular"
+    cands.append(os.path.join(BASE, "assets", "fonts", f"Inter-{weight}.otf"))
+    cands += ["C:/Windows/Fonts/segoeuib.ttf" if kind == "bold" else "C:/Windows/Fonts/segoeui.ttf",
+              "C:/Windows/Fonts/arialbd.ttf" if kind == "bold" else "C:/Windows/Fonts/arial.ttf",
+              "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if kind == "bold"
+              else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"]
+    for p in cands:
+        try:
+            return ImageFont.truetype(p, size)
+        except OSError:
+            continue
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError:
+        return ImageFont.load_default()
 
 
 def make_certificate(name_a, name_b, av_a, av_b, date_str, married):
+    from services.community_art import certificate
     return certificate(name_a, name_b, av_a, av_b, date_str, married)
 
 
