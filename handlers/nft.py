@@ -11,7 +11,6 @@ from telegram import LinkPreviewOptions
 from config import BASE, CHAT_TAG, HTML
 from core.antispam import cooldown
 from core.utils import disp, esc, link
-from services.certificate import _cert_font
 
 
 NFT_RE = re.compile(r"(?:https?://)?t\.me/nft/([A-Za-z0-9]+)-(\d+)", re.I)
@@ -66,7 +65,9 @@ def _cards_to_gif(items, out):
     base = Image.new("RGB", (W, H), (22, 19, 21))
     try:
         bd = ImageDraw.Draw(base)
-        ft = _cert_font("bold", 30)
+        # Шрифт нужен только при отрисовке подписи, после запуска бота.
+        from services.flow_art import _font
+        ft = _font(30, "Bold")
         tw = bd.textlength(CHAT_TAG, font=ft)
         bd.text(((W - tw) / 2, H - FOOT + 10), CHAT_TAG, font=ft, fill=(235, 232, 236))
     except Exception as e:

@@ -1,14 +1,11 @@
 # -*- coding: utf-8 -*-
 """Точка входа: python main.py"""
-import sys
-import traceback
+from config import BOT_VERSION
 
-try:
-    from app import main
-except Exception:   # ошибку запуска покажем в логах хостинга
-    traceback.print_exc()
-    sys.stderr.flush()
-    raise
+if __name__ == "__main__":
+    print(f"Clavabit v{BOT_VERSION} · загрузка модулей", flush=True)
+
+from app import main
 
 if __name__ == "__main__":
     main()
