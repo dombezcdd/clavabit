@@ -36,11 +36,11 @@ async def handle_finance_text(update, context, low, text):
     if low in ("купить бизнес", "открыть бизнес"):
         return await _business(update, me, "buy")
     if low in ("улучшить бизнес", "прокачать бизнес"):
-        return await _business(update, me, "confirm")
+        return await _business(update, me, "up")
     if low in ("собрать доход", "доход", "собрать"):
         return await _business(update, me, "take")
     if low == "продать бизнес":
-        return await _business(update, me, "sell")
+        return await _business(update, me, "ask_sell")
     if low in ("биржа", "акции", "курс акций", "котировки"):
         return await _market(update, context)
     if low in ("портфель", "мои акции"):
@@ -62,11 +62,11 @@ _biz_slot = asyncio.Semaphore(1)
 
 
 def _biz_catalog():
-    lines = ["🏪 <b>Бизнес</b> · цена открытия или улучшения и прибыль за 3 ч"]
+    lines = ["🏪 <b>Уровни бизнеса</b>", "Цена перехода · чистая прибыль за сутки", ""]
     for i, t in enumerate(TIERS, 1):
-        lines.append(f"{i}. {t.name} · {t.price} → +{t.profit} {COIN}")
-    lines.append("\nНапиши «купить бизнес», чтобы открыть ларёк. Затем напиши «улучшить бизнес». "
-                 "Касса копит прибыль без лимита, даже когда ты офлайн. Зарплаты и обслуживание уже вычтены.")
+        lines.append(f"{i}. {t.name} · {t.price} → <b>+{t.daily}</b> {COIN}")
+    lines.append("\nКасса пополняется каждые 3 часа, даже когда ты офлайн. Лимита нет. "
+                 "В суточной сумме учтены расходы и надбавка за восемь полных периодов.")
     return "\n".join(lines)
 
 
@@ -80,52 +80,66 @@ def _biz_view(me, b, notice="", details=""):
     def btn(title, action):
         return InlineKeyboardButton(title, callback_data=prefix + action)
 
-    lines = [notice, f"{link(me.id, disp(me))} · <b>{b.tier.name}</b> · в кассе {b.cash} {COIN}",
-             f"Начисление +{t.profit} в {label} · каждые 3 ч"]
+    lines = [notice, f"🏪 <b>{b.tier.name}</b> · {link(me.id, disp(me))}\n"
+             f"Касса · <b>{b.cash}</b> {COIN}\nБаланс · {coins_of(me.id)} {COIN}",
+             f"⏳ {label} · +{b.upcoming} {COIN}\nЗа 8 полных периодов · +{b.tier.daily} {COIN}"]
     if t != b.tier:
-        lines.append(f"Сейчас · «{t.name}».\nСледующее начисление · +{b.tier.profit} за 3 ч.")
+        lines.append(f"Текущий период завершится по ставке «{t.name}». Новая ставка действует со следующего периода.")
     rows = []
     if details == "cost":
-        lines.append(f"Выручка {t.sales} − зарплаты {t.wages} − обслуживание {t.upkeep} "
-                     f"= <b>{t.profit}</b> {COIN}. Расходы уже вычтены.")
-    if details == "levels":
-        lines.append(_biz_catalog().split("\n\n")[0])
-    if details == "up" and b.level < len(TIERS):
+        lines.append(f"📋 <b>Ближайшее начисление</b>\nВыручка · +{t.sales}\nЗарплаты · −{t.wages}\n"
+                     f"Обслуживание · −{t.upkeep}\nНадбавка к выплате · +{b.upcoming-t.profit}\n"
+                     f"Итого · <b>+{b.upcoming}</b> {COIN}\n\n"
+                     f"Надбавка за 3 часа · {t.bonus_quarters/4:g}. Дробная часть переходит в следующий период.")
+    elif details == "levels":
+        lines.append(_biz_catalog())
+    elif details == "up" and b.level < len(TIERS):
         nxt = TIERS[b.level]
-        lines.append(f"Перейти на «{nxt.name}» за <b>{nxt.price}</b> {COIN}? "
-                     f"Со следующего периода +{nxt.profit} за 3 ч. Деньги в кассе сохранятся.")
-        rows.append([btn(f"Подтвердить за {nxt.price}", "confirm"), btn("Отмена", "view")])
+        delta = nxt.daily - b.tier.daily
+        lines.append(f"Перейти на «{nxt.name}» за <b>{nxt.price}</b> {COIN}?\n"
+                     f"Прибыль за сутки · {b.tier.daily} → {nxt.daily} (+{delta})\n"
+                     f"Окупаемость в днях · {nxt.price/delta:.1f}\n"
+                     "Деньги в кассе и остаток времени сохранятся.")
+        lack = nxt.price - coins_of(me.id)
+        if lack > 0:
+            lines.append(f"Не хватает {lack} {COIN} на балансе.")
+        else:
+            rows.append([btn(f"Улучшить за {nxt.price}", "confirm")])
+    elif details == "ask_sell":
+        lines.append(f"Продать «{b.tier.name}»? Ты получишь {b.resale} {COIN} за бизнес и деньги из кассы "
+                     "с учётом возможных удержаний. Уровень сбросится.")
+        rows.append([btn("Подтвердить продажу", "sell")])
+    if details:
+        rows.append([btn("Назад", "view")])
     else:
         take = btn(f"Забрать {b.cash}", "take") if b.cash else btn("Обновить", "view")
-        more = btn("Улучшить", "up") if b.level < len(TIERS) else btn("Уровни", "levels")
-        rows.append([take, btn("Расходы", "cost"), more])
-        if details:
-            rows.append([btn("Назад", "view")])
-        else:
-            lines.append(f"«Продать бизнес» · возврат {b.resale} {COIN} и выплата кассы.")
-    return label, "\n".join(filter(None, lines)), InlineKeyboardMarkup(rows)
+        rows.append([take] + ([btn("Улучшить", "up")] if b.level < len(TIERS) else []))
+        rows.extend([[btn("Расчёт", "cost"), btn("Уровни", "levels")], [btn("Продать", "ask_sell")]])
+    return label, "\n\n".join(filter(None, lines)), InlineKeyboardMarkup(rows)
 
 
 async def _biz_show(update, me, notice="", details=""):
     b = status(me.id)
     if not b:
-        return await reply(update, notice or _biz_catalog())
+        return await reply(update, notice or (_biz_catalog() + "\n\nНапиши «купить бизнес», чтобы открыть ларёк."))
     label, caption, kb = _biz_view(me, b, notice, details)
     q = update.callback_query
-    if q and details:
-        try:
-            if q.message.photo:
-                await q.edit_message_caption(caption=caption, parse_mode=HTML, reply_markup=kb)
-            else:
-                await q.edit_message_text(caption, parse_mode=HTML, reply_markup=kb)
-            return
-        except BadRequest as exc:
-            if "not modified" in str(exc):
-                return
+    from services.community import compact
+    if compact(me.id) or (q and not q.message.photo):
+        if q:
+            try:
+                if q.message.photo:
+                    return await q.edit_message_caption(caption=caption, parse_mode=HTML, reply_markup=kb)
+                return await q.edit_message_text(caption, parse_mode=HTML, reply_markup=kb)
+            except BadRequest as exc:
+                if "not modified" in str(exc):
+                    return
+        return await reply(update, caption, reply_markup=kb)
     try:
         from services.business_card import render
+        from services.profile_flow import background
         async with _biz_slot:
-            data = await asyncio.to_thread(render, b, label, PERIOD, len(TIERS))
+            data = await asyncio.to_thread(render, b, label, PERIOD, len(TIERS), background(me.id))
     except Exception:
         log.exception("Flow: бизнес")
         return await reply(update, caption, reply_markup=kb)
@@ -159,6 +173,12 @@ async def _business(update, me, action, expected=None):
             if paid != b.cash:
                 notice += f" Удержание конкурса: {b.cash - paid}."
             if sale:
+                if q:
+                    try:
+                        await q.answer("Бизнес продан")
+                        await q.edit_message_reply_markup(reply_markup=None)
+                    except (BadRequest, NetworkError):
+                        pass
                 await reply(update, f"Бизнес продан. Возврат {b.resale} {COIN}. {notice}\n"
                                     f"Баланс: {coins_of(me.id)} {COIN}")
                 return True
@@ -180,7 +200,7 @@ async def _business(update, me, action, expected=None):
             await quest_hit(update.get_bot(), me.id, "biz", update.effective_chat.id)
         except Exception:
             log.exception("Квест сбора дохода")
-    await _biz_show(update, me, notice, action if action in ("cost", "levels", "up") else "")
+    await _biz_show(update, me, notice, action if action in ("cost", "levels", "up", "ask_sell") else "")
     return True
 
 
@@ -189,7 +209,7 @@ async def on_business_btn(update, context):
     parts = (q.data or "").split(":")
     if (not q.message or q.message.chat_id not in ALLOWED or len(parts) != 5
             or parts[1] != str(q.from_user.id)
-            or parts[-1] not in {"view", "up", "confirm", "cost", "take", "levels"}):
+            or parts[-1] not in {"view", "up", "confirm", "cost", "take", "levels", "ask_sell", "sell"}):
         return await q.answer("Открой свою карточку командой «бизнес».")
     b = status(q.from_user.id)
     if not b or parts[2:4] != [str(b.level), str(b.bought)]:

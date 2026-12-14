@@ -20,6 +20,8 @@ MENU_BTNS = ["📋 Команды", "🎮 Мини-игры", "💞 Отноше
 
 
 SECTION_GAMES = ("🎮 <b>Мини-игры</b> (для всех, прямо в чате)\n"
+                 "• «лишнее» и «эстафета» · пять командных заданий за 2 минуты\n"
+                 "• «пасс» · ежедневные задания и награды сезона\n"
                  "• «мини игры»: меню с кнопками\n"
                  "• «угадай число»: бот загадывает 1–100, все пишут числа\n"
                  "• «анаграмма»: собери слово из перемешанных букв\n"
@@ -37,7 +39,7 @@ SECTION_LOVE = ("💞 <b>Отношения и семья</b>\n"
                 "«свидание» (выбор места), «подарок партнёру», «моя пара», «список пар», «топ пар», «обида», «расстаться»\n"
                 "💍 «предложить брак» → «принять брак», «семья», «развод», «свидетельство»\n"
                 "В браке: «завести ребёнка», «дети», «семейный счёт», «в семью 100», «из семьи 100»\n"
-                "🏠 «дом», 🐾 «купить питомца», «питомцы», «покормить питомца», «мойпол м/ж»")
+                "🏠 «недвижимость», 🐾 «купить питомца», «питомцы», «покормить питомца», «мойпол м/ж»")
 
 
 SECTION_WORK = ("💼 <b>Работа и славКоины</b>\n"
@@ -47,16 +49,22 @@ SECTION_WORK = ("💼 <b>Работа и славКоины</b>\n"
 
 
 def menu_kb():
-    return ReplyKeyboardMarkup([[MENU_BTNS[0]], [MENU_BTNS[1], MENU_BTNS[2]], [MENU_BTNS[3], MENU_BTNS[4]],
+    return ReplyKeyboardMarkup([[MENU_BTNS[0], "⚙️ Настройки"], [MENU_BTNS[1], MENU_BTNS[2]], [MENU_BTNS[3], MENU_BTNS[4]],
                                 [MENU_BTNS[5], MENU_BTNS[6]]], resize_keyboard=True)
 
 
-async def private_menu(update):
+async def private_menu(update, context=None):
     """Личка с ботом: нажатия кнопок меню показывают разделы."""
     msg = update.effective_message
     key = re.sub(r"[^\w\s]", "", msg.text or "").strip().lower()
+    if key in ("команды", "помощь", "настройки", "хелп"):
+        from handlers.hub import show
+        if not context:
+            from types import SimpleNamespace
+            context = SimpleNamespace(bot=msg.get_bot())
+        return await show(update, context, "settings" if key == "настройки" else "help")
     sections = {"команды": HELP_TEXT, "мини игры": SECTION_GAMES, "мини-игры": SECTION_GAMES,
-                "отношения": SECTION_LOVE, "работа и славКоины": SECTION_WORK, "для админов": ADMIN_HELP,
+                "отношения": SECTION_LOVE, "работа и славкоины": SECTION_WORK, "для админов": ADMIN_HELP,
                 "о боте": START_TEXT}
     key = key.replace("миниигры", "мини игры")
     if key.endswith("партнёрка") or key.endswith("партнерка"):

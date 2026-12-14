@@ -2,15 +2,17 @@
 """Команды /start, /help, /id."""
 
 from config import ALLOWED, BOT_VERSION, CHAT_ID
-from content.texts import HELP_TEXT, START_TEXT
-from core.helpers import reply
-from handlers.menu import menu_kb, send_commands_link
+from content.texts import START_TEXT
+from handlers.menu import menu_kb
 from handlers.miniapp import claim_from_start
 
 
 async def cmd_start(update, context):
     private = update.effective_chat.type == "private"
     args = getattr(context, "args", None) or []
+    if private and args and args[0] == "settings":
+        from handlers.hub import cmd_settings
+        return await cmd_settings(update, context)
     if private and args and args[0].startswith("r_"):
         return await claim_from_start(update, context, args[0])
     if private and args and args[0].startswith("dr_"):
@@ -24,10 +26,8 @@ async def cmd_start(update, context):
 
 
 async def cmd_help(update, context):
-    private = update.effective_chat.type == "private"
-    if await send_commands_link(update):
-        return
-    await reply(update, HELP_TEXT, **({"reply_markup": menu_kb()} if private else {}))
+    from handlers.hub import show
+    await show(update, context)
 
 
 async def cmd_id(update, context):

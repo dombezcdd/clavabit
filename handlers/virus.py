@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 """Вирус: «заразить», «аптека», «лечиться», «больные»."""
 
-import asyncio
 import time
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
@@ -11,11 +10,19 @@ from core.helpers import reply, resolve_target, target_user
 from core.utils import disp, esc, link, touch, urow
 from core.durations import fmt_minutes
 from database.db import db
-from handlers.finance import _send_photo
-from services.charts import cure_card, infect_card
+from handlers.flow_ui import present
+from services.community_art import status
+
 from services.economy import COIN, coins_of
 from services.virus import (BOOST_MIN, BOOST_PCT, IMMUNE_HOURS, INFECT_CHANCE, SICK_HOURS, SICK_PAY_MULT, cure, cure_price, is_immune,
                             is_sick, try_infect)
+
+
+async def _recovered(update, price, caption):
+    await present(update, caption, render=status, args=(
+        "health", "Игровой статус", "Всё в порядке", f"Прибавка к доходу на {BOOST_MIN} мин",
+        [("Цена",str(price)),("Иммунитет",f"{IMMUNE_HOURS} ч"),("К доходу",f"+{BOOST_PCT}%")]))
+
 
 VIRUS_WORDS = {"заразить", "заразить его", "заразить её", "инфицировать"}
 CURE_WORDS = {"лечиться", "вылечиться", "купить лекарство", "выпить лекарство", "лекарство"}
@@ -66,8 +73,9 @@ async def _infect(update, context, text):
               f"Лечение: «аптека»",
     }[code]
     if code == "ok":
-        data = await asyncio.to_thread(lambda: infect_card("ЗАРАЖЕНИЕ", f"Болезнь {SICK_HOURS} ч"))
-        await _send_photo(update.effective_message, data, msg)
+        await present(update, msg, render=status, args=(
+            "health", "Игровой статус", "Болезнь", "В чате доступна команда «аптека»",
+            [("Срок",f"{SICK_HOURS} ч"),("Доход",f"{round(100*SICK_PAY_MULT)}%"),("Статус","В игре")]))
     else:
         await reply(update, msg)
     return True
@@ -102,8 +110,7 @@ async def _cure(update, me):
         return True
     db.execute("UPDATE users SET coins=coins-? WHERE user_id=?", (price, me.id))
     cure(me.id)
-    data = await asyncio.to_thread(cure_card)
-    await _send_photo(update.effective_message, data,
+    await _recovered(update, price,
                       f"💊 {link(me.id, disp(me))} вылечился(ась) за {price} {COIN}. Иммунитет {IMMUNE_HOURS} ч "
                       f"и +{BOOST_PCT}% к доходу на {BOOST_MIN} мин")
     return True
@@ -134,7 +141,6 @@ async def on_virus_btn(update, context):
     db.execute("UPDATE users SET coins=coins-? WHERE user_id=?", (price, q.from_user.id))
     cure(q.from_user.id)
     await q.answer("Вылечился! 💊")
-    data = await asyncio.to_thread(cure_card)
-    await _send_photo((context.bot, q.message.chat_id), data,
+    await _recovered(update, price,
                       f"💊 {link(q.from_user.id, disp(q.from_user))} вылечился(ась) за {price} {COIN}. "
                       f"Иммунитет {IMMUNE_HOURS} ч и +{BOOST_PCT}% к доходу на {BOOST_MIN} мин")

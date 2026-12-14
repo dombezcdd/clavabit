@@ -194,7 +194,9 @@ async def _minus_rep(update, context, me, low):
     if db.execute("SELECT COUNT(*) FROM rep_log WHERE day=? AND giver=?", (d, me.id)).fetchone()[0] >= 5:
         await reply(update, "Лимит: 5 репутаций в день")
         return True
+    from services.community import record_vote
     db.execute("INSERT INTO rep_log VALUES(?,?,?)", (d, me.id, tid))
+    record_vote(d, me.id, tid, -1)
     db.execute("UPDATE users SET rep=rep-1 WHERE user_id=?", (tid,))
     db.commit()
     await reply(update, f"💢 {link(me.id, disp(me))} понизил репутацию {link(tid, tname)} (теперь {urow(tid)['rep']})")

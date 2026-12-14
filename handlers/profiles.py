@@ -49,7 +49,10 @@ async def send_profile(update, context, u):
     keyboard = None
     if u.id == update.effective_user.id:
         button = InlineKeyboardButton("Изменить фон", url=f"https://t.me/{context.bot.username}?start=flow")
-        keyboard = InlineKeyboardMarkup([[button]])
+        from handlers.hub import _btn, _setting_link
+        keyboard = InlineKeyboardMarkup([[button, _setting_link(context.bot)],
+                                         [_btn(u.id, "Значки", "badges"), _btn(u.id, "Репутация", "rep")],
+                                         [_btn(u.id, "Сегодня", "today"), _btn(u.id, "Мои рекорды", "records")]])
     try:
         card = await flow_card(context.bot, u.id)
     except Exception:
@@ -65,20 +68,20 @@ async def cmd_me(update, context):
 
 @group_only
 async def cmd_top(update, context):
-    rows = top_rows(today(), today())
-    await reply(update, "📊 <b>Топ дня</b>\n\n" + fmt_top(rows) if rows else "Пока тишина 🤫")
+    from handlers.hub import show
+    await show(update, context, "rank")
 
 
 @group_only
 async def cmd_week(update, context):
-    rows = top_rows(week_start(), today())
-    await reply(update, "📅 <b>Топ недели</b>\n\n" + fmt_top(rows) if rows else "Пока тишина 🤫")
+    from handlers.hub import show
+    await show(update, context, "week")
 
 
 @group_only
 async def cmd_month(update, context):
-    rows = top_rows(month_start(), today())
-    await reply(update, "🗓 <b>Топ месяца</b>\n\n" + fmt_top(rows) if rows else "Пока тишина 🤫")
+    from handlers.hub import show
+    await show(update, context, "month")
 
 
 def _points(n):

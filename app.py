@@ -66,6 +66,8 @@ for _stream in (sys.stdout, sys.stderr):   # line_buffering: строки сра
 async def post_init(app):
     from services.business import init_business
     init_business()
+    from services.community import setup as setup_community
+    setup_community()
     from services.chat_activity import setup as setup_activity
     setup_activity()
     me = await app.bot.get_me()
@@ -148,6 +150,12 @@ def main():
            .post_stop(post_stop).build())
     from handlers.backgrounds import register as register_backgrounds
     register_backgrounds(app)
+    from handlers.hub import cmd_settings, cmd_today, on_hub
+    app.add_handler(CallbackQueryHandler(on_hub, pattern=r"^hub:"))
+    from handlers.team_games import button as team_button
+    app.add_handler(CallbackQueryHandler(team_button, pattern=r"^team:"))
+    app.add_handler(CommandHandler("settings", cmd_settings))
+    app.add_handler(CommandHandler("today", cmd_today))
     for name, fn in (
         ("start", cmd_start), ("help", cmd_help), ("id", cmd_id), ("me", cmd_me),
         ("top", cmd_top), ("week", cmd_week), ("month", cmd_month),

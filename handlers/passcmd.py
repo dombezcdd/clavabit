@@ -1,33 +1,62 @@
-# -*- coding: utf-8 -*-
-"""«пасс»: картинка прогресса сезона и кнопка «Забрать награды»."""
-
+"""Пасс чата. Прогресс, задания и награды в одном сообщении."""
 from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup
 
 from config import ALLOWED, HTML
-from core.helpers import reply
 from core.utils import disp, esc, touch, urow
 from handlers.finance import _send_photo
-from services.battlepass import LEVELS, claim_all, pass_card, reward, state
+from handlers.flow_ui import present
+from services.battlepass import (LEVELS, PTS_PER_LEVEL, claim_all, completed, DAILY, reward,
+                                 season_id, season_left_days, state)
+from services.hub_art import pass_card
 
 
-def _kb(uid):
-    pts, lvl, got = state(uid)
-    n = sum(1 for i in range(1, lvl + 1) if i not in got)
-    return InlineKeyboardMarkup([[B(f"🎁 Забрать награды ({n})" if n else "🎁 Наград пока нет", callback_data=f"ps:claim:{uid}")]])
-
-
-def _cap(uid):
-    pts, lvl, got = state(uid)
-    nxt = f"Следующая награда (ур. {lvl + 1}): {reward(lvl + 1)[2]}" if lvl < LEVELS else "Все награды сезона открыты"
-    return f"🎟 <b>Пасс сезона</b>\nУровень {lvl}/{LEVELS}, очков {pts}\n{nxt}"
+async def show_pass(update, page="view", rewards=None):
+    uid = update.effective_user.id
+    pts, level, got = state(uid)
+    remaining = max(0, level*PTS_PER_LEVEL+PTS_PER_LEVEL-pts) if level < LEVELS else 0
+    ready = level - len(got)
+    season = season_id()
+    left = season_left_days()
+    def button(title, action):
+        return B(title, callback_data=f"ps:{action}:{uid}:{season}")
+    lines = [f"🎟 <b>Пасс чата</b> · {esc(disp(update.effective_user))}",
+             f"Уровень {level}/{LEVELS} · {pts} очков · осталось дней {left}", ""]
+    if rewards:
+        lines.extend([f"Награды получены · {len(rewards)}", *rewards, ""])
+    if page == "tasks":
+        done = completed(uid)
+        lines.extend([("✓ " if k in done else "▫️ ")+name+" · +20" for k,name in DAILY.items()])
+        lines += ["", "Каждое задание засчитывается один раз в день. Ещё очки дают квесты и достижения.",
+                  "Напиши «квесты», чтобы посмотреть задания дня."]
+    elif page.startswith("list"):
+        first = int(page[-1])*10 + 1
+        for n in range(first, first+10):
+            mark = "✓" if n in got else "●" if n <= level else "○"
+            lines.append(f"{mark} {n} · {reward(n)[2]}")
+        lines.extend(["", "✓ выдано   ● доступно   ○ впереди"])
+    else:
+        if level < LEVELS:
+            lines += [f"До уровня {level+1} · {remaining} очк.", f"Дальше · {reward(level+1)[2]}"]
+        else:
+            lines.append("Все уровни открыты!")
+        lines += ["", "10 и 20 уровни · сезонные значки", "30 уровень · VIP на 3 дня"]
+    rows = [[button("Мой пасс","view"), button("Задания","tasks")],
+            [button(f"{10*i+1}–{10*i+10}",f"list{i}") for i in range(3)]]
+    if page=="tasks":
+        rows.append([B("Лишнее",callback_data=f"hub:{uid}:odd"),
+                     B("Эстафета",callback_data=f"hub:{uid}:relay")])
+    if ready:
+        rows.insert(0,[button(f"Забрать награды · {ready}","claim")])
+    cap = "\n".join(lines)
+    args = (pts,level,LEVELS,PTS_PER_LEVEL,left,ready)
+    await present(update, cap, InlineKeyboardMarkup(rows), pass_card, args, edit=bool(update.callback_query))
 
 
 async def handle_pass_text(update, context, low, text):
     if update.effective_chat.id not in ALLOWED or low not in ("пасс", "мой пасс", "pass", "батлпасс"):
         return False
-    me = update.effective_user
-    touch(me)
-    await _send_photo(update.effective_message, pass_card(disp(me), me.id), _cap(me.id), reply_markup=_kb(me.id))
+    touch(update.effective_user)
+    await show_pass(update)
     return True
 
 
@@ -59,18 +88,14 @@ async def announce_ach(bot, uid, chat_id):
 
 async def on_pass_btn(update, context):
     q = update.callback_query
-    p = (q.data or "").split(":")
-    if len(p) < 3 or not p[2].isdigit():
-        return await q.answer()
-    if q.from_user.id != int(p[2]):
-        return await q.answer("Это пасс другого игрока. Свой: «пасс»", show_alert=True)
-    got = claim_all(q.from_user.id)
-    if not got:
-        return await q.answer("Пока нет новых наград. Выполняй квесты дня!", show_alert=True)
-    await q.answer("Награды получены!")
-    await context.bot.send_message(q.message.chat_id, f"🎁 {esc(disp(q.from_user))} забрал(а) награды пасса:\n" + "\n".join(got),
-                                   parse_mode=HTML)
-    try:
-        await q.edit_message_caption(caption=_cap(q.from_user.id), parse_mode=HTML, reply_markup=_kb(q.from_user.id))
-    except Exception:
-        pass
+    parts = (q.data or "").split(":")
+    if (not q.message or q.message.chat_id not in ALLOWED or len(parts) != 4
+            or parts[2] != str(q.from_user.id) or parts[3] != str(season_id())
+            or parts[1] not in ("view","claim","tasks","list0","list1","list2")):
+        return await q.answer("Открой свой актуальный пасс командой «пасс».", show_alert=True)
+    action = parts[1]
+    awards = claim_all(q.from_user.id, int(parts[3])) if action == "claim" else []
+    if action == "claim" and not awards:
+        return await q.answer("Нет новых наград.")
+    await q.answer("Награды получены!" if awards else None)
+    await show_pass(update,action,awards)

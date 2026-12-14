@@ -11,7 +11,7 @@ from core.helpers import reply
 from core.logger import log
 from core.utils import disp, esc, link, now, today, urow
 from database.db import db
-from handlers.finance import _send_photo
+
 from services import chat_activity as activity
 
 _render = asyncio.Semaphore(1)
@@ -79,9 +79,29 @@ async def _quote_result(bot, chat, date):
                      "GROUP BY day,mid ORDER BY day DESC,n DESC,mid LIMIT 1", (chat, date)).fetchone()
     if not row:
         return
-    await bot.send_message(chat, f"💬 Цитата дня за {row['day']} · голосов: {row['n']}\n"
-                                 f"Сообщение №{row['mid']}", reply_to_message_id=row["mid"],
-                           allow_sending_without_reply=True)
+    from telegram import ReplyParameters
+    from telegram.error import BadRequest
+    from services.hub_art import quote_result
+    caption = f"💬 Цитата дня за {row['day']} · голосов: {row['n']}"
+    rp = ReplyParameters(message_id=row["mid"], allow_sending_without_reply=False)
+    try:
+        async with _render:
+            data = await asyncio.to_thread(quote_result, row["day"], row["n"])
+    except Exception:
+        log.exception("Цитата: карточка")
+        data = None
+    try:
+        if data:
+            await bot.send_photo(chat, data, caption=caption, reply_parameters=rp)
+        else:
+            await bot.send_message(chat, caption, reply_parameters=rp)
+    except BadRequest as exc:
+        if "not found" not in str(exc).lower():
+            try:
+                await bot.send_message(chat, caption, reply_parameters=rp)
+            except BadRequest as retry:
+                if "not found" not in str(retry).lower():
+                    raise
     with db:
         db.execute("DELETE FROM quote_votes WHERE chat=? AND day<?", (chat, date))
 
@@ -122,14 +142,9 @@ async def handle_activity(update, context, low):
         count = activity.progress(chat, me.id)
         caption = (_rules(chat, start) + f"\n{link(me.id, disp(me))} · учтено {count}. " +
                    (f"До участия ещё {activity.ENTRY-count}." if count < activity.ENTRY else "Ты участвуешь!"))
-        try:
-            async with _render:
-                data = await asyncio.to_thread(activity.render_progress, count, activity.finish_time(start))
-        except Exception:
-            log.exception("Раздача: карточка")
-            await reply(update, caption)
-        else:
-            await _send_photo(msg, data, caption)
+        from handlers.flow_ui import present
+        from services.hub_art import contest
+        await present(update, caption, render=contest, args=(count, activity.finish_time(start)))
     elif low in ("итоги раздачи", "раздача итоги"):
         row = db.execute("SELECT * FROM activity_results WHERE chat=? ORDER BY start DESC LIMIT 1",
                          (chat,)).fetchone()
@@ -154,7 +169,10 @@ async def handle_activity(update, context, low):
             with db:
                 db.execute("INSERT INTO quote_votes VALUES(?,?,?,?) ON CONFLICT(chat,day,uid) "
                            "DO UPDATE SET mid=excluded.mid", (chat, today(), me.id, target.message_id))
-            await reply(update, "Голос за цитату принят. Итоги утром.")
+            from services.battlepass import daily
+            bonus = daily(me.id, "quote")
+            await reply(update, "Голос за цитату принят. Итоги утром." +
+                        ("\n\nПасс · +20 очков" if bonus else ""))
     elif low == "правда или действие":
         kb = InlineKeyboardMarkup([[InlineKeyboardButton(label, callback_data=f"talk:{me.id}:{kind}")
                                     for label, kind in (("Правда", "truth"), ("Действие", "dare"))]])

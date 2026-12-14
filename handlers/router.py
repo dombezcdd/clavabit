@@ -184,7 +184,7 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             from handlers.codeword import handle_codeword_admin
             if await handle_codeword_admin(update, context, msg.text.strip().lower(), msg.text.strip()):
                 return
-        return await private_menu(update)
+        return await private_menu(update, context)
     if chat.id not in ALLOWED:
         return
     touch(user)
@@ -210,6 +210,16 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     if low == "последнее слово" or low.startswith("последнее слово "):
         return await last_word(update, text)
+    hub_page = {"сегодня": "today", "мой день": "today", "настройки": "settings",
+                "репутация": "rep", "моя репутация": "rep", "значки": "badges",
+                "мои значки": "badges", "рекорды": "records", "мои рекорды": "records",
+                "топ дня": "day"}.get(low)
+    if hub_page:
+        from handlers.hub import show
+        return await show(update, context, hub_page)
+    from handlers.team_games import start as start_team
+    if await start_team(update, context, low):
+        return
     if await handle_activity(update, context, low):
         return
     from handlers.fine import handle_fine_text

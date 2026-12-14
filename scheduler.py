@@ -5,6 +5,7 @@ import asyncio
 import random
 import time
 from datetime import timedelta
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 from config import ALLOWED, CHANNEL, FMT, OWNER_USERNAME, PROMO_MAX_MIN, PROMO_MIN_MIN, QUESTION_TIME, QUIET_HOURS, QUIZ_TIME, SUMMARY_TIME
 from core.logger import log
@@ -32,10 +33,11 @@ async def tick(app):
     db.execute("DELETE FROM reports WHERE chat_id IS NOT NULL AND created<?", (time.time() - 30 * 86400,))
     db.commit()
     from handlers.chat_activity import activity_tick
+    from handlers.hub import reminders
     from handlers.nickpromo import weekly_tick
     from handlers.contest import contest_tick
     from handlers.crypto import crypto_tick
-    for sub in (activity_tick, monopoly_tick, clan_tick, court_tick, bday_tick, stocks_tick, weekly_tick, contest_tick, crypto_tick):
+    for sub in (activity_tick, reminders, monopoly_tick, clan_tick, court_tick, bday_tick, stocks_tick, weekly_tick, contest_tick, crypto_tick):
         try:                                   # сбой одной части не должен ронять остальной планировщик
             await sub(bot)
         except Exception:
@@ -124,12 +126,18 @@ async def send_all(bot, text, **kw):
     return sent
 
 
+def social_buttons():
+    return InlineKeyboardMarkup([[
+        InlineKeyboardButton("🎵 TikTok", url="https://www.tiktok.com/@slava.gram?is_from_webapp=1&sender_device=pc"),
+        InlineKeyboardButton("💬 @bloya", url="https://t.me/bloya"),
+    ]])
+
+
 async def post_coop(bot):
     await send_all(bot, random.choice([
-        "🎬 Хочешь сотрудничать с нами: снимать видео в TikTok и получать награды? Условия: напиши «сотрудничество»",
-        f"🎬 Снимаешь ТТ? Сотрудничай с нами и получай награды. Подробности: «сотрудничество» или пиши @swagslave",
-        "🎵 Наш TikTok: cooryq. Заходи, смотри и подписывайся! Хочешь снимать с нами, пиши владельцу",
-    ]))
+        "🎬 <b>Снимаешь видео?</b>\n\nЗагляни в наш TikTok. Если хочешь предложить идею для ролика, напиши @bloya.",
+        "🎵 <b>Clavabit в TikTok</b>\n\nНовые ролики по кнопке ниже. По вопросам сотрудничества пиши @bloya.",
+    ]), reply_markup=social_buttons())
 
 
 async def post_active(bot):
@@ -137,17 +145,13 @@ async def post_active(bot):
         "💼 Не забывай про работу: «найти работу», затем смена. Монеты пригодятся на подарки и дома",
         "🎁 Не забывайте, что активность в чате приносит больше подарков!",
         "🔥 Активничай в чате: за нормальное общение растёт уровень и идут квесты дня. Загляни в «квесты»",
-        "🎮 Скучно? Попробуй «мафия», «дуэль», «казино» или живое «табло» с акциями",
+        "🎮 Давай сыграем вместе! Напиши «лишнее» или «эстафета».",
     ]))
 
 
 async def post_ad(bot):
-    await send_all(bot, random.choice([
-        f"📢 Загляните к нам в канал {esc(CHANNEL)}, там проходят все розыгрыши",
-        f"📢 Подписывайтесь на {esc(CHANNEL)}, чтобы не пропустить розыгрыши и новости",
-        f"📢 Самое интересное у нас в канале {esc(CHANNEL)}. Подпишитесь, чтобы быть в курсе",
-        f"📢 Наш канал {esc(CHANNEL)} и TikTok cooryq: там розыгрыши, новости и видео",
-    ]))
+    await send_all(bot, f"📢 <b>Новости чата</b>\n\nАнонсы и новости в канале {esc(CHANNEL)}. "
+                        "Видео и связь с владельцем по кнопкам ниже.", reply_markup=social_buttons())
 
 
 async def post_invite(bot):

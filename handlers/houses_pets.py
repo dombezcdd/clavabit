@@ -6,7 +6,9 @@ from telegram import InlineKeyboardButton
 from core.helpers import reply
 from core.utils import disp, esc, link, today, urow
 from database.db import db
-from handlers.common import life_send, own_kb
+from handlers.common import own_kb
+from handlers.flow_ui import present
+from services import community_art as art
 from services.economy import coins_of, give_coins
 from services.jobs import HOUSES, PET_GUARD, PET_GUARD_MAX, PETS, PET_FEED_COST, PET_MAX, PET_RUNAWAY_DAYS, my_pets
 from services.relations import uname
@@ -28,15 +30,7 @@ async def life_houses(update, context):
         if url:
             r.append(InlineKeyboardButton("👀 Посмотреть", url=url))
         btns.append(r)
-    try:
-        from handlers.finance import _send_photo
-        from services.life_cards import houses_card
-        cap = "🏠 <b>Недвижимость</b>\nЖильё даёт прибавку к зарплате и общее для супругов. Старое жильё продаётся за 50%."
-        return await _send_photo(update.effective_message, lambda: houses_card(HOUSES, cur, row["coins"] or 0), cap,
-                                 reply_markup=own_kb(btns))
-    except Exception:
-        pass
-    await life_send(update, context, "\n".join(lines), kb=own_kb(btns))
+    await present(update, "\n".join(lines), own_kb(btns), art.homes, (HOUSES, cur, row["coins"] or 0))
 
 
 async def life_pet_shop(update, context):
@@ -49,7 +43,10 @@ async def life_pet_shop(update, context):
         gd = PET_GUARD.get(k, 0)
         lines.append(f"{em} {name}: {price} славКоин" + (f" · 🛡 {int(gd * 100)}% отбить вора" if gd else ""))
         btns.append([InlineKeyboardButton(f"{em} {name} · {price} славКоин", callback_data=f"life:pet:{me.id}:{k}")])
-    await life_send(update, context, "\n".join(lines), kb=own_kb(btns))
+    items = [(name, f"{price} славКоин", f"Защита · {int(100*PET_GUARD.get(k,0))}%", True)
+             for k,(name,price,_) in PETS.items()]
+    await present(update, "\n".join(lines), own_kb(btns), art.collection,
+                  ("Зоомагазин", f"Баланс · {coins_of(me.id)}   /   Корм · {PET_FEED_COST} в день", items))
 
 
 async def life_pet_my(update, context):
@@ -67,28 +64,45 @@ async def life_pet_my(update, context):
             miss *= 1 - PET_GUARD[p["kind"]]
     prot = int(min(PET_GUARD_MAX, 1 - miss) * 100)
     lines.append(f"\n🛡 Защита от грабителей сейчас: <b>{prot}%</b>" + ("" if prot else " (накорми питомцев, голодные не защищают)"))
-    await reply(update, "\n".join(lines) + "\n\nПереименовать: «назвать питомца Барсик»")
+    items = [(p["name"], "Сыт" if p["fed_day"] == today() else "Нужен корм",
+              uname(p["owner"]), p["fed_day"] == today()) for p in pets]
+    cost = sum(p["fed_day"] != today() for p in pets) * PET_FEED_COST
+    uid = update.effective_user.id
+    kb = own_kb([[InlineKeyboardButton(f"Покормить всех · {cost} славКоин",
+                                      callback_data=f"life:feed:{uid}:{cost}")]]) if cost else None
+    await present(update, "\n".join(lines) + "\n\nПереименовать · «назвать питомца Барсик»", kb,
+                  art.collection, ("Мои питомцы", f"Защита · {prot}%   /   Корм на сегодня · {cost}", items),
+                  edit=bool(update.callback_query))
 
 
-async def life_pet_feed(update, context):
+async def life_pet_feed(update, context, expected=None):
     me = update.effective_user
-    pets = [p for p in my_pets(me.id) if p["fed_day"] != today()]
-    if not my_pets(me.id):
+    family = my_pets(me.id)
+    pets = [p for p in family if p["fed_day"] != today()]
+    if not family:
         return await reply(update, "Питомцев нет. Купить: «купить питомца» 🐾")
     if not pets:
         return await reply(update, "Все питомцы уже сыты сегодня 😺")
     cost = PET_FEED_COST * len(pets)
+    if expected is not None and str(cost) != expected:
+        return await reply(update, "Стоимость изменилась. Открой «питомцы» ещё раз.")
     if coins_of(me.id) < cost:
         return await reply(update, f"Корм стоит {cost} славКоин, а у тебя {coins_of(me.id)}.")
-    give_coins(me.id, -cost)
-    for p in pets:
-        db.execute("UPDATE pets SET fed_day=? WHERE id=?", (today(), p["id"]))
-    db.commit()
+    with db:
+        give_coins(me.id, -cost, commit=False)
+        for p in pets:
+            db.execute("UPDATE pets SET fed_day=? WHERE id=?", (today(), p["id"]))
     from services.xp import quest_hit
     await quest_hit(context.bot, me.id, "feed", update.effective_chat.id)
-    await life_send(update, context, f"🍖 {link(me.id, disp(me))} покормил(а) питомцев: "
-                                     + ", ".join(esc(p["name"]) for p in pets) + f" (−{cost} славКоин)",
-                    key="пет:кормление", api="feed")
+    miss = 1.0
+    for p in family:
+        miss *= 1 - PET_GUARD.get(p["kind"], 0)
+    prot = int(min(PET_GUARD_MAX, 1 - miss) * 100)
+    text = f"🍖 {link(me.id, disp(me))} кормит питомцев\n\n" + ", ".join(esc(p["name"]) for p in pets)
+    await present(update, text + f"\nРасход · {cost} славКоин\nЗащита · {prot}%", render=art.status,
+                  args=("food", "Кормление", "Все сыты", "Следующее кормление завтра",
+                        [("За корм", str(cost)), ("Сыты", str(len(family))), ("Защита", f"{prot}%")]),
+                  edit=bool(update.callback_query))
 
 
 async def life_pet_rename(update, context, new):

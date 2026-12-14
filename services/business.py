@@ -16,6 +16,11 @@ class Tier:
     sales: int
     wages: int
     upkeep: int
+    bonus_quarters: int
+
+    @property
+    def daily(self):
+        return self.profit * 8 + self.bonus_quarters * 2
 
     @property
     def profit(self):
@@ -23,11 +28,11 @@ class Tier:
 
 
 TIERS = (
-    Tier("Ларёк", 180, 5, 1, 1),
-    Tier("Магазин", 300, 9, 2, 2),
-    Tier("Кафе", 480, 15, 4, 3),
-    Tier("Фабрика", 720, 24, 7, 5),
-    Tier("Завод", 960, 32, 10, 6),
+    Tier("Ларёк", 180, 5, 1, 1, 1),
+    Tier("Магазин", 300, 9, 2, 2, 2),
+    Tier("Кафе", 480, 15, 4, 3, 3),
+    Tier("Фабрика", 720, 24, 7, 5, 4),
+    Tier("Завод", 960, 32, 10, 6, 6),
 )
 
 
@@ -50,6 +55,16 @@ def init_business():
                        "WHERE user_id=? AND cash IS NULL",
                        (int(hours * rate), price // 2, stamp, row["user_id"]))
 
+        if "remainder" not in fields:
+            db.execute("ALTER TABLE business ADD COLUMN remainder INTEGER NOT NULL DEFAULT 0")
+            # При обновлении закрываем прошедшие периоды по прежней ставке один раз.
+            for row in db.execute("SELECT * FROM business").fetchall():
+                n = max(0, int((stamp - row["last_collect"]) // PERIOD))
+                if n:
+                    earned = TIERS[row["period_level"] - 1].profit + (n-1)*TIERS[row["level"] - 1].profit
+                    db.execute("UPDATE business SET cash=cash+?,last_collect=last_collect+?,"
+                               "period_level=level WHERE user_id=?", (earned, n * PERIOD, row["user_id"]))
+
 
 @dataclass(frozen=True)
 class Till:
@@ -60,6 +75,11 @@ class Till:
     period_level: int
     stamp: float
     bought: float
+    remainder: int = 0
+
+    @property
+    def upcoming(self):
+        return self.current.profit + (self.remainder + self.current.bonus_quarters) // 4
 
     @property
     def tier(self):
@@ -79,11 +99,14 @@ def snapshot(row, stamp):
     level, start = row["level"], row["last_collect"]
     cash, first = row["cash"], row["period_level"]
     count = max(0, int((stamp - start) // PERIOD))
+    remainder = row["remainder"]
     if count:
-        cash += TIERS[first - 1].profit + (count - 1) * TIERS[level - 1].profit
+        old, tier = TIERS[first - 1], TIERS[level - 1]
+        bonus, remainder = divmod(remainder + old.bonus_quarters + (count - 1)*tier.bonus_quarters, 4)
+        cash += old.profit + (count - 1) * tier.profit + bonus
         start += count * PERIOD
         first = level
-    return Till(level, cash, row["resale"], start, first, stamp, row["bought"])
+    return Till(level, cash, row["resale"], start, first, stamp, row["bought"], remainder)
 
 
 def status(uid):
@@ -134,7 +157,7 @@ def upgrade(uid, expected=None):
         # При переходе ровно на границе новый период ещё не начат.
         first = b.level + 1 if b.stamp == b.start else b.period_level
         db.execute("UPDATE business SET level=level+1, cash=?, last_collect=?, period_level=?, "
-                   "resale=resale+? WHERE user_id=?", (b.cash, b.start, first, price // 2, uid))
+                   "resale=resale+?,remainder=? WHERE user_id=?", (b.cash, b.start, first, price // 2, b.remainder, uid))
         return price
 
 
@@ -152,6 +175,6 @@ def withdraw(uid, expected=None, *, sell=False):
             db.execute("UPDATE users SET coins=coins+? WHERE user_id=?", (b.resale, uid))
             db.execute("DELETE FROM business WHERE user_id=?", (uid,))
         else:
-            db.execute("UPDATE business SET cash=0, last_collect=?, period_level=? WHERE user_id=?",
-                       (b.start, b.period_level, uid))
+            db.execute("UPDATE business SET cash=0, last_collect=?, period_level=?, remainder=? WHERE user_id=?",
+                       (b.start, b.period_level, b.remainder, uid))
         return b, paid

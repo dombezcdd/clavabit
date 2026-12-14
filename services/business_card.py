@@ -31,8 +31,8 @@ def _icon(im, level):
     im.paste(art, (53, 42), art)
 
 
-def render(b, time_label, period, levels):
-    im = flow.flow_canvas("386EF3", None)
+def render(b, time_label, period, levels, background=("386EF3", None)):
+    im = flow.flow_canvas(*background)
     draw = ImageDraw.Draw(im)
 
     def text(x, y, value, size, color=flow.WHITE, anchor="ls"):
@@ -44,17 +44,16 @@ def render(b, time_label, period, levels):
     draw.text((55, 174), b.tier.name, font=font, fill=flow.WHITE, anchor="ls")
     text(75 + font.getlength(b.tier.name), 172, f"·  Уровень {b.level} из {levels}", 27, flow.GRAY)
     text(58, 249, "В кассе", 28, flow.GRAY)
-    value, font = flow._fit(f"{b.cash:,}".replace(",", " "), 106, 630, "ExtraBold", 32)
+    value, font = flow._fit(f"{b.cash:,}".replace(",", " "), 106, 570, "ExtraBold", 32)
     draw.text((50, 356), value, font=font, fill=flow.WHITE, anchor="ls")
     text(72 + font.getlength(value), 352, "славКоин", 34, BLUE)
     text(57, 410, "Следующее начисление", 27)
     text(941, 410, time_label, 29, flow.WHITE, "rs")
     flow.progress_bar(draw, max(0, min(1, (b.stamp - b.start) / period)))
-    t = b.current
     for x, label, amount, color in (
-        (57, "Выручка за 3 ч", f"+{t.sales}", flow.WHITE),
-        (362, "Расходы за 3 ч", f"−{t.wages + t.upkeep}", flow.WHITE),
-        (682, "Чистая прибыль", f"+{t.profit}", "#85ebc5"),
+        (57, "В следующий раз", f"+{b.upcoming}", flow.WHITE),
+        (395, "За сутки", f"+{b.tier.daily}", flow.WHITE),
+        (682, "При продаже", f"{b.resale}", "#85ebc5"),
     ):
         text(x, 537, label, 25, flow.GRAY)
         text(x - 2, 603, amount, 50, color)

@@ -40,7 +40,9 @@ async def handle_rep(update, context, m):
                              (d, giver.id)).fetchone()[0]
     if given_today >= 5:
         return await reply(update, "Лимит: 5 репутаций в день.")
+    from services.community import record_vote
     db.execute("INSERT INTO rep_log VALUES(?,?,?)", (d, giver.id, target_id))
+    record_vote(d, giver.id, target_id, 1)
     db.execute("UPDATE users SET rep=rep+1 WHERE user_id=?", (target_id,))
     db.execute("UPDATE users SET rep_given=rep_given+1 WHERE user_id=?", (giver.id,))
     db.commit()

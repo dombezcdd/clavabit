@@ -2,6 +2,10 @@
 """Слова-команды жизни и кнопки; ежедневные события жизни."""
 
 import re
+import secrets
+from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup as K
+from handlers.flow_ui import present
+from services.community_art import status as receipt
 import time
 from datetime import datetime
 
@@ -101,7 +105,45 @@ async def on_life_btn(update, context):
             pass
         return await q.answer()
     chat = q.message.chat.id
-    text, api, pic, gif = None, None, None, None
+    if kind == "feed":
+        await q.answer()
+        return await life_pet_feed(update, context, expected=key)
+    if kind in ("house", "pet"):
+        catalog = HOUSES if kind == "house" else PETS
+        if key not in catalog:
+            return await q.answer()
+        name, price = catalog[key][:2]
+        old = row["house"]
+        refund = 0
+        if kind == "house":
+            if old == key:
+                return await q.answer("Этот дом у тебя уже есть")
+            refund = HOUSES[old][1] // 2 if old in HOUSES else 0
+        elif len(my_pets(uid)) >= PET_MAX:
+            return await q.answer(f"Можно держать до {PET_MAX} питомцев")
+        if (row["coins"] or 0) < price - refund:
+            return await q.answer(f"Не хватает {price - refund - (row['coins'] or 0)} славКоин", show_alert=True)
+        token = secrets.token_hex(6)
+        context.user_data["flow_order"] = (token, chat, time.time()+120, kind, key, old)
+        detail = f"Возврат за жильё · {refund}\n" if refund else ""
+        kb = K([[B("Купить",callback_data=f"life:approve:{uid}:{token}"),
+                 B("Отмена",callback_data=f"life:cancel:{uid}:{token}")]])
+        await q.answer()
+        return await q.message.reply_text(
+            f"{link(uid,row['name'])}, подтвердить покупку?\n\n{name} · {price} славКоин\n{detail}"
+            f"Баланс после покупки · {(row['coins'] or 0)+refund-price}", parse_mode=HTML, reply_markup=kb)
+    if kind in ("approve","cancel"):
+        order = context.user_data.get("flow_order")
+        if not order or order[:2] != (key,chat) or order[2] < time.time():
+            return await q.answer("Подтверждение устарело. Открой магазин заново.")
+        context.user_data.pop("flow_order")
+        if kind == "cancel":
+            await q.answer()
+            return await q.edit_message_text("Покупка отменена.")
+        kind, key, old = order[3:]
+        if kind == "house" and row["house"] != old:
+            return await q.answer("Жильё изменилось. Открой список заново.")
+
     if kind == "job":
         if key not in JOBS:
             return await q.answer()
@@ -125,13 +167,14 @@ async def on_life_btn(update, context):
         if (row["coins"] or 0) + refund < price:
             return await q.answer(f"Не хватает славКоинов: нужно {price - refund}, у тебя {row['coins'] or 0}",
                                   show_alert=True)
-        give_coins(uid, refund - price, commit=False)
-        db.execute("UPDATE users SET house=? WHERE user_id=?", (key, uid))
-        db.commit()
+        with db:
+            give_coins(uid, refund - price, commit=False)
+            db.execute("UPDATE users SET house=? WHERE user_id=?", (key, uid))
         text = (f"🏠 {link(uid, row['name'])} купил(а): <b>{name}</b> за {price} славКоин"
                 + (f" (старое жильё продано за {refund})" if refund else "")
                 + f"\nБонус к зарплате: +{bonus}%")
-        pic, api = "дом:" + key, "happy"
+        facts = (key,"Недвижимость",name,"Новое жильё уже даёт прибавку к зарплате",
+                 [("Цена",str(price)),("Возврат",str(refund)),("К зарплате",f"+{bonus}%")])
     elif kind == "pet":
         if key not in PETS:
             return await q.answer()
@@ -140,13 +183,14 @@ async def on_life_btn(update, context):
         name, price, em = PETS[key]
         if (row["coins"] or 0) < price:
             return await q.answer(f"Не хватает славКоинов: нужно {price}, у тебя {row['coins'] or 0}", show_alert=True)
-        give_coins(uid, -price, commit=False)
-        db.execute("INSERT INTO pets(owner,kind,name,fed_day,bought) VALUES(?,?,?,?,?)",
-                   (uid, key, name, today(), time.time()))
-        db.commit()
+        with db:
+            give_coins(uid, -price, commit=False)
+            db.execute("INSERT INTO pets(owner,kind,name,fed_day,bought) VALUES(?,?,?,?,?)",
+                       (uid, key, name, today(), time.time()))
         text = (f"{em} {link(uid, row['name'])} завёл(а) питомца: <b>{name}</b> за {price} славКоин\n"
                 f"Дать имя: «назвать питомца Барсик», кормить: «покормить питомца»")
-        pic, api = "пет:" + key, "pat"
+        facts = ("pet","Новый питомец",name,"Сегодня питомец уже сыт",
+                 [("Цена",str(price)),("Питомцев",str(len(my_pets(uid)))),("Лимит",str(PET_MAX))])
     else:
         return await q.answer()
     await q.answer("Готово")
@@ -156,8 +200,7 @@ async def on_life_btn(update, context):
         pass
     if kind == "job":
         return await life_job_my(update, context, hired=True)
-    await send_with_pic(context.bot, chat, text, [pic], reply_to=q.message.message_id, api_cat=api,
-                        gif_query=gif)
+    await present(update, text, render=receipt, args=facts)
 
 
 # ---------- маршрутизация слов ----------
