@@ -208,6 +208,10 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     if await check_ladder(update, context):
         return
+    if low.startswith("славчан"):
+        from handlers.slavchan import handle_slavchan
+        if await handle_slavchan(update, context, text):
+            return
     from handlers.party import handle_party
     if await handle_party(update, context, low):
         return
