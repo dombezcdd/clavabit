@@ -2,3 +2,5 @@ python-telegram-bot>=22
 Pillow
 rlottie-python
 imageio-ffmpeg
+aiohttp>=3.12,<4
+cryptography>=43

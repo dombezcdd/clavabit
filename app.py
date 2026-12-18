@@ -109,6 +109,8 @@ async def post_init(app):
     # supervisor, который дождётся app.running и только затем включит scheduler.
     # Это совместимо с python-telegram-bot 22.x: у ApplicationBuilder нет post_start.
     from handlers.party import watch
+    from services import qwen_bridge
+    await qwen_bridge.start(app)
     app.bot_data["party_clock"] = asyncio.create_task(watch(app), name="party-clock")
     app.bot_data["scheduler_supervisor"] = asyncio.create_task(
         _start_scheduler_when_running(app), name="scheduler-supervisor"
@@ -127,6 +129,8 @@ async def _start_scheduler_when_running(app):
 
 
 async def post_stop(app):
+    from services import qwen_bridge
+    await qwen_bridge.stop(app)
     # Останавливаем и supervisor, и сам scheduler до закрытия event loop.
     for key in ("scheduler_task", "scheduler_supervisor", "party_clock"):
         task = app.bot_data.pop(key, None)

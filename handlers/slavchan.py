@@ -5,7 +5,7 @@ from collections import OrderedDict, deque
 
 from config import ALLOWED
 from core.logger import log
-from services import slavchan as ai
+from services import slavchan as ai, qwen_bridge
 
 _history = OrderedDict()
 _queues = {}
@@ -33,14 +33,14 @@ async def _worker(identity,queue):
                 async with _slots:
                     if _queues.get(identity) is not queue:
                         return
-                    answer,error = await ai.ask(ai.api_key(),previous,question)
+                    answer,error = await ai.ask(previous,question)
             except Exception as exc:
                 # Не логируем содержимое запроса, заголовки и ответ провайдера.
                 answer,error = None,type(exc).__name__
             if _queues.get(identity) is not queue:
                 return
             if error:
-                log.warning("Славчан · DeepSeek · %s",error)
+                log.warning("Славчан · Qwen · %s",error)
                 answer = "сейчас не получается ответить. попробуй чуть позже)"
             try:
                 await _reply(msg,answer)
@@ -76,9 +76,12 @@ async def handle_slavchan(update,context,text):
         _queues.pop(identity,None)
         await _reply(msg,"забыл наш диалог здесь. сообщения в телеграме остались.")
         return True
+    if question.casefold().strip("!.?")=="статус":
+        await _reply(msg,"Qwen на связи)" if qwen_bridge.online() else "компьютер со Славчаном пока не на связи.")
+        return True
     local = ai.local_answer(question)
-    if local or not ai.api_key():
-        await _reply(msg,local or "пока не подключён к deepseek. команды есть в «помощь», правила в «правила».")
+    if local or not qwen_bridge.online():
+        await _reply(msg,local or "мой компьютер пока не на связи. команды есть в «помощь», правила в «правила».")
         return True
     queue = _queues.get(identity)
     if queue is not None:
