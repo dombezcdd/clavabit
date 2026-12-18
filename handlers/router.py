@@ -169,7 +169,10 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     msg, user, chat = update.effective_message, update.effective_user, update.effective_chat
     if not msg or not user or user.is_bot or not msg.text:
         return
+    from handlers.slavchan import handle_slavchan
     if chat.type == "private":
+        if msg.text.strip().lower().startswith(("славчан","slavchan","ckfdxfy")) and await handle_slavchan(update, context, msg.text.strip()):
+            return
         if is_owner(user) and await handle_admin_text(update, context, msg.text.strip().lower(), msg.text.strip()):
             return
         if is_owner(user) and await handle_market_private(update, context, msg.text.strip().lower()):
@@ -208,6 +211,9 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     if await check_ladder(update, context):
         return
+    if low.startswith(("славчан","slavchan","ckfdxfy")) or msg.reply_to_message:
+        if await handle_slavchan(update, context, text):
+            return
     from handlers.party import handle_party
     if await handle_party(update, context, low):
         return
