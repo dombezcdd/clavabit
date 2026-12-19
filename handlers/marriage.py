@@ -3,6 +3,7 @@
 
 import time
 
+from core.emoji_scope import themed
 from core.helpers import reply, target_user
 from core.utils import disp, esc, fmt_when, link, urow
 from database.db import db
@@ -13,6 +14,7 @@ from services.jobs import HOUSES, JOBS, PETS
 from services.relations import DIVORCE_COST, MARRY_COST, MARRY_MIN_DAYS, MARRY_MIN_LOVE, MARRY_PIC_API, delete_pair, ea, is_married, pair_of, partner_of, spark_add, spark_line, uname
 
 
+@themed("love")
 async def life_marry_propose(update, context):
     msg, me = update.effective_message, update.effective_user
     other = target_user(update)
@@ -22,7 +24,7 @@ async def life_marry_propose(update, context):
     if not row or partner_of(row, me.id) != other.id:
         return await reply(update, "Сначала нужно встречаться: «предложить встречаться».")
     if is_married(row):
-        return await reply(update, "Вы уже в браке 💞")
+        return await reply(update, "💞 Вы уже в браке. Вторую свадьбу пока не планировали)")
     days = int((time.time() - row["since"]) // 86400)
     if days < MARRY_MIN_DAYS:
         return await reply(update, f"Рановато. Вы вместе {days} дн., нужно хотя бы {MARRY_MIN_DAYS}. "
@@ -43,16 +45,17 @@ async def life_marry_propose(update, context):
                     key="отн:предложение брака", api="handhold")
 
 
+@themed("love")
 async def life_marry_answer(update, context, accept):
     me = update.effective_user
     pr = db.execute("SELECT * FROM marry_proposals WHERE to_id=?", (me.id,)).fetchone()
     if not pr:
-        return await reply(update, "Тебе никто не делал предложение брака.")
+        return await reply(update, "💍 Сейчас у тебя нет предложений о браке.")
     db.execute("DELETE FROM marry_proposals WHERE to_id=?", (me.id,))
     db.commit()
     a = pr["from_id"]
     if time.time() - pr["created"] > 86400:
-        return await reply(update, "Предложение устарело (прошли сутки).")
+        return await reply(update, "💍 Прошли сутки, и предложение больше не действует.")
     if not accept:
         return await reply(update, f"💔 {link(me.id, disp(me))} отказал{ea(me.id)} {link(a, uname(a))} в браке.")
     row = pair_of(me.id)
@@ -75,6 +78,7 @@ async def life_marry_answer(update, context, accept):
         await life_send(update, context, txt, key="отн:свадьба", api=MARRY_PIC_API)
 
 
+@themed("love")
 async def life_divorce(update, context):
     me = update.effective_user
     row = pair_of(me.id)
@@ -90,6 +94,7 @@ async def life_divorce(update, context):
                     key="отн:развод", api="cry")
 
 
+@themed("love")
 async def life_family(update, context):
     u = target_user(update) or update.effective_user
     row = pair_of(u.id)

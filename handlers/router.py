@@ -53,7 +53,7 @@ from handlers.life import handle_life
 from handlers.media_admin import cmd_pic_add, cmd_pic_clear, cmd_pic_list
 from handlers.menu import cmd_doc_update, private_menu
 from handlers.minigames import cmd_coin, cmd_dice, cmd_slots
-from handlers.moderation import cmd_admin, cmd_award, cmd_ban, cmd_mute, cmd_mutelist, cmd_question, cmd_quiz, cmd_stat, cmd_tag, cmd_topwords, cmd_unban, cmd_unmute, cmd_untag, cmd_warn, cmd_warns, cmd_unwarn
+from handlers.moderation import cmd_member_card, cmd_my_rights, cmd_admin, cmd_award, cmd_ban, cmd_mute, cmd_mutelist, cmd_question, cmd_quiz, cmd_stat, cmd_tag, cmd_topwords, cmd_unban, cmd_unmute, cmd_untag, cmd_warn, cmd_warns, cmd_unwarn
 from handlers.nft import NFT_RE, handle_nft
 from handlers.profiles import cmd_month, cmd_quests, cmd_quiztop, cmd_top, cmd_week
 from handlers.ranks_admin import cmd_access, cmd_admins, cmd_demote, cmd_promote
@@ -88,7 +88,7 @@ ADMIN_ALIASES = {
     "админка": (cmd_admin, "админка", 0), "админ панель": (cmd_admin, "админка", 0),
     "админы": (cmd_admins, "админы", 1),
     "мут": (cmd_mute, "мут", 15), "размут": (cmd_unmute, "размут", 1),
-    "варн": (cmd_warn, "варн", 15), "снять варн": (cmd_unwarn, "снять варн", 1), "варны": (cmd_warns, "варны", 1),
+    "варн": (cmd_warn, "варн", 15), "снять варн": (cmd_unwarn, "снять варн", 2), "варны": (cmd_warns, "варны", 1),
     "список мута": (cmd_mutelist, "список мута", 0), "муты": (cmd_mutelist, "список мута", 0),
     "бан": (cmd_ban, "бан", 8), "разбан": (cmd_unban, "разбан", 1),
     "тег": (cmd_tag, "тег", 5), "снять тег": (cmd_untag, "снять тег", 0),
@@ -119,6 +119,40 @@ def set_args(context, args):
         context.args = args
     except AttributeError:
         context._args = args
+
+
+MOD_SHORTCUTS = {
+    "!кто": (cmd_member_card, "админка", 1),
+    "!права": (cmd_my_rights, "админка", 0),
+    "мои права": (cmd_my_rights, "админка", 0),
+    "!админка": ADMIN_ALIASES["админка"],
+    "!мут": ADMIN_ALIASES["мут"], "!размут": ADMIN_ALIASES["размут"],
+    "!муты": ADMIN_ALIASES["муты"],
+    "!варн": ADMIN_ALIASES["варн"], "!пред": ADMIN_ALIASES["варн"],
+    "!варны": ADMIN_ALIASES["варны"], "!преды": ADMIN_ALIASES["варны"],
+    "-варн": ADMIN_ALIASES["снять варн"], "!анварн": ADMIN_ALIASES["снять варн"],
+}
+
+
+async def run_mod_shortcut(update, context, text):
+    words = text.split()
+    if not words:
+        return False
+    key = "мои права" if text.lower() == "мои права" else words[0].lower()
+    item = MOD_SHORTCUTS.get(key)
+    if not item:
+        return False
+    fn, permission, limit = item
+    if not has_rank(update.effective_user, permission):
+        return True
+    args = [] if key == "мои права" else words[1:]
+    if len(args) > limit:
+        from core.helpers import reply
+        await reply(update, "Слишком много аргументов. Примеры есть в «!админка».")
+        return True
+    set_args(context, args)
+    await fn(update, context)
+    return True
 
 
 async def run_alias(update, context, low, text):
@@ -210,6 +244,8 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if is_owner(user) and await handle_antispam_admin(update, context, low):
         return
     if await check_ladder(update, context):
+        return
+    if await run_mod_shortcut(update, context, text):
         return
     if low.startswith(("славчан","slavchan","ckfdxfy")) or msg.reply_to_message:
         if await handle_slavchan(update, context, text):

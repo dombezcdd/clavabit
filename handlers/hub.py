@@ -3,11 +3,11 @@ import time
 
 from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup as K
 from telegram.error import Forbidden, TelegramError
-from config import ALLOWED, CHAT_TAG
+from config import ALLOWED, CHAT_TAG, CHAT_ID
 from core.utils import disp, esc, now, today, touch, urow
 from core.logger import log
 from database.db import db
-from database.state import state_get
+from database.state import state_get, state_set
 from handlers.flow_ui import present
 from services import community as stats, hub_art as art
 from services.stats import month_start, week_start
@@ -52,8 +52,10 @@ def _setting_link(bot):
 
 def _settings(uid, bot):
     pref = stats.prefs(uid)
+    theme = state_get(f"work_theme:{uid}", "dark")
     text = ("⚙️ <b>Твои настройки</b>\n\n"
             "Формат новых меню, топа, бизнеса и карточек питомцев можно переключить на текст.\n\n"
+            "Пропуск «Моя работа» доступен в тёмной и светлой теме. Для своего фона выбери Flow.\n\n"
             "Период по умолчанию применяется к команде «топ».\n\n"
             "Уведомление о кассе приходит в личку не чаще раза в день, если накопился доход за сутки. "
             "По умолчанию оно отключено.")
@@ -64,6 +66,8 @@ def _settings(uid, bot):
              for key,title in zip(PERIODS,("День","Неделя","Месяц"))],
             [button("Отключить уведомление о кассе" if pref["reminders"] else "Включить уведомление о кассе",
                     "notify0" if pref["reminders"] else "notify1")],
+            [button(("✓ " if theme==key else "")+title, "work"+key)
+             for key,title in (("dark","Тёмный"),("light","Светлый"),("flow","Flow"))],
             [B("Сезонные фоны и рамки", url=f"https://t.me/{bot.username}?start=style")],
             [B("Выбрать фон", url=f"https://t.me/{bot.username}?start=flow"), button("Помощь","help")]]
     return text, K(rows)
@@ -168,7 +172,7 @@ async def show(update, context, page="help"):
         if task and task["expires"] > time.time():
             shift = "Идёт смена"
         elif row["job"] in JOBS:
-            shift = _availability(row)[0].replace("доступна сейчас","Доступна")
+            shift = _availability(row, CHAT_ID if private else chat.id)[0].replace("доступна сейчас","Доступна")
         else:
             shift = "Нет работы"
         pets = my_pets(uid)
@@ -205,6 +209,12 @@ async def on_hub(update, context):
         return await q.answer()
     if getattr(q.message,"business_connection_id",None):
         return await q.answer()
+    if page in ("worklight", "workdark", "workflow"):
+        if not private:
+            return await q.answer("Измени оформление в личке с ботом.")
+        state_set(f"work_theme:{uid}", page[4:])
+        await q.answer("Оформление сохранено")
+        return await show(update, context, "settings")
     if page.startswith(("period","notify","format")):
         if not private:
             return await q.answer("Измени настройки в личке с ботом.")

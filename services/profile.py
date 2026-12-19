@@ -16,14 +16,14 @@ async def build_profile(bot, row):
     uid = row["user_id"]
     try:
         cm = await bot.get_chat_member(CHAT_ID, uid)
-        role = "Телеграм-админ этого чата" if cm.status in ("administrator", "creator") \
-            else "участник"
+        role = "Администратор чата" if cm.status in ("administrator", "creator") \
+            else "Участник"
     except Exception:
-        role = "участник"
+        role = "Участник"
     lvl = level_of(row["xp"])
     nxt = ""
     if lvl < 100:
-        nxt = f" (до {lvl + 1} ур.: {level_need(lvl + 1) - row['xp']} оп.)"
+        nxt = f"\nДо уровня {lvl + 1} · {level_need(lvl + 1) - row['xp']} опыта"
     ot, days = old_title(row["first_seen"])
     d = today()
     wk, mo = week_start(), month_start()
@@ -46,16 +46,17 @@ async def build_profile(bot, row):
     except Exception:
         crown = ""
     return (
-        f"👤 Это пользователь {name}{crown}\n{tag}{extra}"
-        f"👨🏻‍🔧 {role}\n{adm}\n"
-        f"▫️ [{lvl}] Ранг: {esc(title_of(lvl))}{nxt}\n"
-        f"🕰 Олдство: {ot} ({days} дн. в чате)\n\n"
-        f"Репутация: ✨ {row['rep']} | ➕ {row['rep_given']}\n\n"
-        f"1. Первое появление: ❗️ {fmt_when(row['first_seen'])}\n"
-        f"2. Последний актив: {fmt_when(row['last_seen'])}\n"
-        f"3. Актив (д|н|м|весь): {s(d, d)} | {s(wk, d)} | {s(mo, d)} | {row['total']}\n"
-        f"4. Серия дней: 🔥 {st} (рекорд {row['best_streak']})\n"
-        f"5. Очки: 🧠 {row['quiz_pts']} | 🎮 {row['game_pts']} | 📜 {row['quest_pts']}"
+        f"👤 <b>{name}</b>{crown} · {role}\n{tag}{extra}{adm}\n"
+        f"Уровень {lvl} · {esc(title_of(lvl))}{nxt}\n"
+        f"✨ Репутация · {row['rep']}   Выдано · {row['rep_given']}\n\n"
+        f"💬 <b>Сообщения</b>\n"
+        f"Сегодня · {s(d, d)}   За неделю · {s(wk, d)}\n"
+        f"За месяц · {s(mo, d)}   Всего · {row['total']}\n"
+        f"🔥 Серия · {st} дн.   Рекорд · {row['best_streak']} дн.\n\n"
+        f"🕰 {ot} · {days} дн. в чате\n"
+        f"Первое появление · {fmt_when(row['first_seen'])}\n"
+        f"Последняя активность · {fmt_when(row['last_seen'])}\n\n"
+        f"🧠 Викторина · {row['quiz_pts']}   🎮 Игры · {row['game_pts']}   📜 Квесты · {row['quest_pts']}"
     )
 
 

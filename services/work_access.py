@@ -1,4 +1,4 @@
-"""Daily chat participation required to start a new shift."""
+"""Дневной лимит и ставка зависят от активности в чате."""
 from datetime import datetime, timedelta
 
 from config import SPAM_SEC, TZ
@@ -15,6 +15,10 @@ def _bounds():
 def setup():
     start, end = _bounds()
     with db:
+        columns = {row[1] for row in db.execute("PRAGMA table_info(job_tasks)")}
+        if columns and "pay_pct" not in columns:
+            # Previously accepted shifts were all at full pay.
+            db.execute("ALTER TABLE job_tasks ADD COLUMN pay_pct INTEGER NOT NULL DEFAULT 100")
         db.execute("""CREATE TABLE IF NOT EXISTS work_messages(
             day INTEGER NOT NULL, chat INTEGER NOT NULL, uid INTEGER NOT NULL,
             mid INTEGER NOT NULL, mark BLOB NOT NULL, ts INTEGER NOT NULL,
@@ -50,11 +54,26 @@ def record(chat, uid, mid, mark, ts):
                    (start,chat,uid,mid,mark,ts))
 
 
+def terms(chat, uid):
+    from services.jobs import MAX_SHIFTS_DAY
+    return (MAX_SHIFTS_DAY, 100) if count(chat, uid) >= REQUIRED else (MAX_SHIFTS_DAY // 2, 50)
+
+
+def salary(amount, pct):
+    return max(1, amount * pct // 100)
+
+
 def status(chat, uid):
+    from services.jobs import MAX_SHIFTS_DAY
+    from services.xp import progress
     n = count(chat, uid)
-    if n >= REQUIRED:
-        return f"💬 {REQUIRED}/{REQUIRED} · условие на сегодня выполнено."
-    return (f"💬 Сообщения сегодня · {n}/{REQUIRED}\n"
-            f"До допуска к сменам осталось ещё {REQUIRED-n}.\n\n"
-            "Общайся в этом чате. Команды, повторы, ссылки и флуд не считаются. "
-            "Счётчик обнуляется в 00:00 МСК.")
+    limit, pct = terms(chat, uid)
+    used = progress(uid)["shifts"]
+    lines = [f"💼 <b>Смены сегодня</b> · {used} из {limit}",
+             f"💰 Ставка · {pct}% для новых смен",
+             f"💬 Сообщения · {n}/{REQUIRED}"]
+    if n < REQUIRED:
+        lines.extend(["", f"После {REQUIRED} сообщений откроются полная ставка и до {MAX_SHIFTS_DAY} смен за день.",
+                      "Уже отработанные смены входят в этот лимит."])
+    lines.extend(["", "⏳ Новый день начинается в 00:00 МСК."])
+    return "\n".join(lines)

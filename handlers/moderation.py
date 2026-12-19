@@ -2,13 +2,18 @@
 """Модерация и статистика: мут, бан, теги, итоги, вопрос и викторина."""
 
 import time
+from core.emoji_scope import themed
+from datetime import datetime
+from config import TZ
+from core.mod_duration import duration
+from core.command_errors import report
 
 from telegram import ChatPermissions
 
 from content.texts import ADMIN_HELP
 from core.durations import UNITS, fmt_minutes, parse_duration
 from core.helpers import reply, resolve_target, why_no_target
-from core.ranks import can_act_on, need
+from core.ranks import can_act_on, need, rank_of, rank_of_id, rank_title, required_rank, has_rank, DEFAULT_RANKS, FIXED_8
 from core.utils import disp, esc, link, today, urow
 from database.db import db
 from services.quiz import post_question, post_quiz
@@ -17,39 +22,108 @@ from services.summary import send_summary
 
 
 @need("админка")
+@themed("mod")
 async def cmd_admin(update, context):
-    await reply(update, ADMIN_HELP)
+    await reply(update, ADMIN_HELP + "\n\n<b>Быстрые команды</b>\n"
+                "«!кто @ник» · ранг и ограничения\n"
+                "«!права» · твои команды\n"
+                "«!мут @ник 1ч 30м флуд» · ограничить сообщения\n"
+                "«!пред @ник спам» · выдать варн\n"
+                "«!преды @ник» · показать варны\n"
+                "«-варн @ник» · снять последний варн\n\n"
+                "Вместо @ника можно ответить на сообщение.")
 
 
-MUTE_USAGE = ("Формат: «мут 30 @юзернейм причина» или ответом на сообщение: «мут 30 причина». "
-              "Время: 30 (минуты), 2ч, 1д.")
+def _clock(ts):
+    return datetime.fromtimestamp(ts, TZ).strftime("%d.%m %H:%M МСК")
+
+
+@need("админка")
+@themed("mod")
+async def cmd_my_rights(update, context):
+    actor = update.effective_user
+    level = rank_of(actor)
+    keys = sorted(set(DEFAULT_RANKS) | FIXED_8)
+    allowed = [key for key in keys if has_rank(actor, key)]
+    lines = [f"<b>Мои права</b> · {level}/8", esc(rank_title(level)), "",
+             "Доступные команды по минимальному рангу"]
+    for n in range(1, level+1):
+        names = [esc(k) for k in allowed if required_rank(k)==n]
+        if names:
+            lines.append(f"<b>{n}</b> · " + ", ".join(names))
+    await reply(update, "\n".join(lines))
+
+
+@need("админка")
+@themed("mod")
+async def cmd_member_card(update, context):
+    actor = update.effective_user
+    uid, name, rest, err = resolve_target(update, list(context.args or []))
+    if err:
+        return await reply(update, err)
+    if rest or not uid:
+        return await reply(update, "Ответь «!кто» на сообщение участника или напиши «!кто @ник».")
+    cid = update.effective_chat.id
+    level = rank_of_id(uid)
+    lines = [f"<b>Карточка участника</b>\n{link(uid, name)}",
+             f"Ранг · {level}/8 · {esc(rank_title(level) or 'Участник')}"]
+    stamp = time.time()
+    if has_rank(actor, "варны"):
+        row = db.execute("SELECT COUNT(*),MIN(until) FROM chat_warns "
+                         "WHERE chat_id=? AND user_id=? AND until>?", (cid,uid,stamp)).fetchone()
+        lines.append(f"Варны · {row[0]}/{WARN_LIMIT}")
+        if row[0]:
+            lines.append("Ближайшее снятие · " + _clock(row[1]))
+    if has_rank(actor, "список мута"):
+        mute = db.execute("SELECT until FROM chat_mutes WHERE chat_id=? AND user_id=? AND until>?",
+                          (cid,uid,stamp)).fetchone()
+        lines.append("Мут до " + _clock(mute[0]) if mute else "Активного мута от бота нет.")
+    await reply(update, "\n".join(lines))
+
+
+MUTE_USAGE = ("Напиши «мут @ник 30м причина» или ответь «мут 1ч 30м причина».\n"
+              "Без времени мут длится час. Допустимый срок от минуты до 365 дней.")
+
+
+def _rank_error(actor, uid):
+    return (f"🔐 <b>Недостаточно прав</b>\n\nТвой ранг · {rank_of(actor)}\n"
+            f"Ранг участника · {rank_of_id(uid)}\n\n"
+            "Ограничения можно менять только у участников с рангом ниже твоего.")
+
+
+def _target(update, args):
+    # A reply and a second target must never silently select different people.
+    explicit = [a for a in args if a.startswith("@") or (a.isdigit() and len(a)>6)]
+    if len(explicit)>1 or (explicit and update.effective_message.reply_to_message):
+        return None, None, [], "Укажи одного участника. Используй ответ на сообщение или @ник."
+    return resolve_target(update, args)
 
 
 @need("мут")
+@themed("mod")
 async def cmd_mute(update, context):
     msg = update.effective_message
     args = list(context.args or [])
-    from_slash = (msg.text or "").startswith("/")
-    minutes, used = parse_duration(args)
-    if minutes is None:
-        minutes = 60
-        first = args[0] if args else ""
-        if args and not from_slash and not (first.startswith("@") or
-                                            (first.isdigit() and len(first) > 6)):
-            return                      # это обычная фраза, а не команда
-    else:
-        args = args[used:]
-    uid, name, rest, err = resolve_target(update, args)
+    uid, name, rest, err = _target(update, args)
     if err:
         return await reply(update, err)
     if not uid:
+        if args and args[0].isalpha() and not (msg.text or "").startswith(("/", "!")):
+            return
         return await reply(update, why_no_target(update, MUTE_USAGE))
-    if minutes < 1:
-        return await reply(update, "Время должно быть не меньше 1 минуты.")
-    minutes = min(minutes, 366 * 1440)
+    try:
+        minutes, rest = duration(rest)
+    except ValueError:
+        return await reply(update, MUTE_USAGE)
+    if minutes is None:
+        if rest and not (msg.text or "").startswith("/") and not args[0].startswith("@"):
+            if (msg.text or "").startswith("!"):
+                return await reply(update, MUTE_USAGE)
+            return
+        minutes = 60
     actor = update.effective_user
     if not can_act_on(actor, uid):
-        return await reply(update, "Нельзя: у этого участника ранг не ниже твоего.")
+        return await reply(update, _rank_error(update.effective_user, uid))
     reason = " ".join(rest).strip()[:200]
     until = time.time() + minutes * 60
     try:
@@ -57,37 +131,39 @@ async def cmd_mute(update, context):
             update.effective_chat.id, uid, ChatPermissions.no_permissions(),
             until_date=int(until))
     except Exception as e:
-        return await reply(update, f"Не вышло: {esc(e)}\n"
-                                   "Проверь, что у бота есть право блокировать участников "
-                                   "и что это не админ чата.")
+        return await report(update, context.bot, e, "Выдача мута")
     db.execute("INSERT OR REPLACE INTO chat_mutes(chat_id,user_id,name,until,reason,by_name,created) "
                "VALUES(?,?,?,?,?,?,?)", (update.effective_chat.id, uid, name, until, reason, disp(actor), time.time()))
     db.commit()
-    await reply(update, f"🔇 {link(uid, name)} в муте на {fmt_minutes(minutes)}."
-                        + (f"\nПричина: {esc(reason)}" if reason else ""))
+    await reply(update, f"🔇 <b>Отправка сообщений ограничена</b>\n\n"
+                f"Участник · {link(uid, name)}\nМодератор · {link(actor.id, disp(actor))}\n\n"
+                f"Причина · {esc(reason or 'не указана')}\nСрок · {fmt_minutes(minutes)}\n"
+                f"⏳ До {_clock(until)}")
 
 
 @need("размут")
+@themed("mod")
 async def cmd_unmute(update, context):
-    uid, name, rest, err = resolve_target(update, list(context.args or []))
+    uid, name, rest, err = _target(update, list(context.args or []))
     if err:
         return await reply(update, err)
     if not uid:
         return await reply(update, why_no_target(
             update, "Ответь на сообщение участника или укажи @юзернейм: размут"))
     if uid != update.effective_user.id and not can_act_on(update.effective_user, uid):
-        return await reply(update, "Нельзя снять ограничение с участника, чей ранг не ниже твоего.")
+        return await reply(update, _rank_error(update.effective_user, uid))
     try:
         await context.bot.restrict_chat_member(
             update.effective_chat.id, uid, ChatPermissions.all_permissions())
     except Exception as e:
-        return await reply(update, f"Не вышло: {esc(e)}")
+        return await report(update, context.bot, e, "Снятие мута")
     db.execute("DELETE FROM chat_mutes WHERE chat_id=? AND user_id=?", (update.effective_chat.id, uid))
     db.commit()
-    await reply(update, f"🔊 {link(uid, name)} размучен.")
+    await reply(update, f"🔊 <b>Ограничение снято</b>\n\n{link(uid, name)} снова может писать в чат.")
 
 
 @need("список мута")
+@themed("mod")
 async def cmd_mutelist(update, context):
     rows = db.execute("SELECT * FROM chat_mutes WHERE chat_id=? AND until>? ORDER BY until",
                       (update.effective_chat.id, time.time())).fetchall()
@@ -102,6 +178,7 @@ async def cmd_mutelist(update, context):
 
 
 @need("бан")
+@themed("mod")
 async def cmd_ban(update, context):
     uid, name, rest, err = resolve_target(update, list(context.args or []))
     if err:
@@ -110,17 +187,18 @@ async def cmd_ban(update, context):
         return await reply(update, why_no_target(
             update, "Ответь на сообщение участника или укажи @юзернейм: бан"))
     if not can_act_on(update.effective_user, uid):
-        return await reply(update, "Нельзя: у этого участника ранг не ниже твоего.")
+        return await reply(update, _rank_error(update.effective_user, uid))
     try:
         await context.bot.ban_chat_member(update.effective_chat.id, uid)
         db.execute("DELETE FROM chat_mutes WHERE chat_id=? AND user_id=?", (update.effective_chat.id, uid))
         db.commit()
-        await reply(update, f"⛔ {link(uid, name)} забанен.")
+        await reply(update, f"⛔ <b>Участник заблокирован</b>\n\n{link(uid, name)}")
     except Exception as e:
-        await reply(update, f"Не вышло: {esc(e)}")
+        await report(update, context.bot, e, "Блокировка участника")
 
 
 @need("разбан")
+@themed("mod")
 async def cmd_unban(update, context):
     uid, name, rest, err = resolve_target(update, list(context.args or []))
     if err:
@@ -130,9 +208,9 @@ async def cmd_unban(update, context):
             update, "Ответь на сообщение или укажи id / @юзернейм: разбан 123456789"))
     try:
         await context.bot.unban_chat_member(update.effective_chat.id, uid, only_if_banned=True)
-        await reply(update, f"✅ {link(uid, name)} разбанен.")
+        await reply(update, f"✅ <b>Блокировка снята</b>\n\n{link(uid, name)} может вернуться в чат.")
     except Exception as e:
-        await reply(update, f"Не вышло: {esc(e)}")
+        await report(update, context.bot, e, "Снятие блокировки")
 
 
 @need("тег")
@@ -242,24 +320,31 @@ def _warn_period(rest):
 
 
 @need("варн")
+@themed("mod")
 async def cmd_warn(update, context):
     cid = update.effective_chat.id
     _expire_warns(cid)
-    uid, name, rest, err = resolve_target(update, list(context.args or []))
+    uid, name, rest, err = _target(update, list(context.args or []))
     if err:
         return await reply(update, err)
     if not uid:
         return await reply(update, why_no_target(update, WARN_USAGE))
     actor = update.effective_user
     if not can_act_on(actor, uid):
-        return await reply(update, "Нельзя: у этого участника ранг не ниже твоего.")
+        return await reply(update, _rank_error(update.effective_user, uid))
     period, rest = _warn_period(list(rest))
     reason = " ".join(rest).strip()[:200]
     db.execute("INSERT INTO chat_warns(chat_id, user_id, reason, by_name, ts, until) VALUES(?,?,?,?,?,?)",
                (cid, uid, reason, disp(actor), time.time(), time.time() + period * 60))
     n = db.execute("SELECT COUNT(*) c FROM chat_warns WHERE chat_id=? AND user_id=?", (cid, uid)).fetchone()["c"]
     db.commit()
-    text = f"⚠️ {link(uid, name)} получает варн ({n}/{WARN_LIMIT})." + (f"\nПричина: {esc(reason)}" if reason else "") + f"\n⏳ Сгорит через {fmt_minutes(period)}"
+    text = (f"⚠️ <b>Выдано предупреждение</b>\n\n"
+            f"Участник · {link(uid, name)}\nМодератор · {link(actor.id, disp(actor))}\n"
+            f"Причина · {esc(reason or 'не указана')}\n\n"
+            f"Варны · <b>{n}/{WARN_LIMIT}</b>")
+    if n < WARN_LIMIT:
+        text += (f"\n⏳ Истекает {_clock(time.time()+period*60)}\n\n"
+                 f"<i>При {WARN_LIMIT} предупреждениях включается мут на {fmt_minutes(WARN_MUTE_MIN)}.</i>")
     if n >= WARN_LIMIT:
         until = time.time() + WARN_MUTE_MIN * 60
         try:
@@ -271,19 +356,25 @@ async def cmd_warn(update, context):
             db.commit()
             text += f"\n🔇 {WARN_LIMIT} варна: мут на {fmt_minutes(WARN_MUTE_MIN)}, варны обнулены."
         except Exception as e:
-            text += f"\nНе получилось выдать мут: {esc(e)}"
+            text += "\nАвтоматический мут не применён. Варны сохранены."
+            await report(update, context.bot, e, "Автоматический мут")
     await reply(update, text)
 
 
 @need("снять варн")
+@themed("mod")
 async def cmd_unwarn(update, context):
     cid = update.effective_chat.id
     _expire_warns(cid)
-    uid, name, rest, err = resolve_target(update, list(context.args or []))
+    uid, name, rest, err = _target(update, list(context.args or []))
     if err:
         return await reply(update, err)
     if not uid:
         return await reply(update, why_no_target(update, "Ответь на сообщение участника или укажи @юзернейм: снять варн"))
+    if not can_act_on(update.effective_user, uid):
+        return await reply(update, _rank_error(update.effective_user, uid))
+    if rest and (len(rest) != 1 or rest[0].lower() not in ("все", "всё", "all")):
+        return await reply(update, "Напиши «снять варн @ник» или «снять варн @ник все».")
     row = db.execute("SELECT id FROM chat_warns WHERE chat_id=? AND user_id=? ORDER BY id DESC LIMIT 1", (cid, uid)).fetchone()
     if not row:
         return await reply(update, "У этого участника нет варнов.")
@@ -298,10 +389,15 @@ async def cmd_unwarn(update, context):
 
 
 @need("варны")
+@themed("mod")
 async def cmd_warns(update, context):
     cid = update.effective_chat.id
     _expire_warns(cid)
-    uid, name, rest, err = resolve_target(update, list(context.args or []))
+    uid, name, rest, err = _target(update, list(context.args or []))
+    if err:
+        return await reply(update, err)
+    if rest:
+        return await reply(update, "Напиши «варны @ник» или ответь на сообщение.")
     if not uid:
         uid, name = update.effective_user.id, disp(update.effective_user)
     rows = db.execute("SELECT reason, by_name, ts, until FROM chat_warns WHERE chat_id=? AND user_id=? ORDER BY id", (cid, uid)).fetchall()
@@ -314,6 +410,7 @@ async def cmd_warns(update, context):
     await reply(update, "\n".join(lines))
 
 
+@themed("mod")
 async def handle_warn_period(update, context, low):
     """Владелец: «варн срок 14» — на сколько дней по умолчанию выдаётся варн."""
     if not low.startswith("варн срок"):

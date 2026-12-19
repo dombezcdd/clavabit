@@ -1,4 +1,5 @@
 """Пасс чата. Прогресс, задания и награды в одном сообщении."""
+from core.emoji_scope import themed
 from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup
 
 from config import ALLOWED, HTML
@@ -11,6 +12,7 @@ from services.hub_art import pass_card
 from services.season_style import bonus
 
 
+@themed("news")
 async def show_pass(update, page="view", rewards=None):
     uid = update.effective_user.id
     pts, level, got = state(uid)
@@ -24,7 +26,7 @@ async def show_pass(update, page="view", rewards=None):
     def button(title, action):
         return B(title, callback_data=f"ps:{action}:{uid}:{season}")
     lines = [f"🎟 <b>Пасс чата</b> · {esc(disp(update.effective_user)[:40])}",
-             f"Уровень {level}/{LEVELS} · {pts} очков · осталось дней {left}", ""]
+             f"Уровень {level}/{LEVELS} · {pts} очков\n⏳ До конца сезона · {left} д.", ""]
     if rewards:
         lines.extend([f"Награды получены · {len(rewards)}", *rewards, ""])
     if page == "tasks":
@@ -56,6 +58,7 @@ async def show_pass(update, page="view", rewards=None):
     await present(update, cap, InlineKeyboardMarkup(rows), pass_card, args, edit=bool(update.callback_query))
 
 
+@themed("news")
 async def handle_pass_text(update, context, low, text):
     if update.effective_chat.id not in ALLOWED or low not in ("пасс", "мой пасс", "pass", "батлпасс"):
         return False
@@ -64,6 +67,7 @@ async def handle_pass_text(update, context, low, text):
     return True
 
 
+@themed("news")
 async def handle_ach_text(update, context, low, text):
     if update.effective_chat.id not in ALLOWED or low not in ("достижения", "ачивки", "мои достижения", "мои ачивки"):
         return False
@@ -77,6 +81,7 @@ async def handle_ach_text(update, context, low, text):
     return True
 
 
+@themed("news")
 async def announce_ach(bot, uid, chat_id):
     """Сообщение о новых достижениях (вызывается после игровых действий)."""
     from services.achievements import ACH_XP, check
@@ -90,6 +95,7 @@ async def announce_ach(bot, uid, chat_id):
     await bot.send_message(chat_id, f"🏅 {esc(r['name'] if r else '')}: новое достижение!\n{lines}\n+{ACH_XP * len(new)} опыта", parse_mode=HTML)
 
 
+@themed("news")
 async def on_pass_btn(update, context):
     q = update.callback_query
     parts = (q.data or "").split(":")

@@ -4,6 +4,7 @@ import json
 import random
 import time
 
+from core.emoji_scope import themed
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 from config import ALLOWED, CHAT_ID, HTML, QUIET_HOURS
@@ -74,6 +75,7 @@ def _result(row):
     return "\n".join(lines)
 
 
+@themed("news")
 async def _quote_result(bot, chat, date):
     row = db.execute("SELECT day,mid,COUNT(*) n FROM quote_votes WHERE chat=? AND day<? "
                      "GROUP BY day,mid ORDER BY day DESC,n DESC,mid LIMIT 1", (chat, date)).fetchone()
@@ -106,6 +108,7 @@ async def _quote_result(bot, chat, date):
         db.execute("DELETE FROM quote_votes WHERE chat=? AND day<?", (chat, date))
 
 
+@themed("news")
 async def activity_tick(bot):
     ts = int(time.time())
     start = activity.cycle(CHAT_ID, ts)
@@ -135,6 +138,7 @@ async def activity_tick(bot):
             await _quote_result(bot, chat, today())
 
 
+@themed("news")
 async def handle_activity(update, context, low):
     me, msg, chat = update.effective_user, update.effective_message, update.effective_chat.id
     if low == "раздача":
@@ -171,7 +175,7 @@ async def handle_activity(update, context, low):
                            "DO UPDATE SET mid=excluded.mid", (chat, today(), me.id, target.message_id))
             from services.battlepass import daily
             bonus = daily(me.id, "quote")
-            await reply(update, "Голос за цитату принят. Итоги утром." +
+            await reply(update, "✅ Голос засчитан. Утром узнаем, чья фраза стала цитатой дня." +
                         ("\n\nПасс · +20 очков" if bonus else ""))
     elif low == "правда или действие":
         kb = InlineKeyboardMarkup([[InlineKeyboardButton(label, callback_data=f"talk:{me.id}:{kind}")
@@ -182,6 +186,7 @@ async def handle_activity(update, context, low):
     return True
 
 
+@themed("news")
 async def on_talk_btn(update, context):
     q = update.callback_query
     parts = (q.data or "").split(":")

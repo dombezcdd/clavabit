@@ -2,7 +2,8 @@
 """Системные обработчики: реакции и ошибки."""
 
 from telegram import Update
-from telegram.error import NetworkError, TimedOut
+from telegram.error import BadRequest, NetworkError, TimedOut
+from core.command_errors import report
 from telegram.ext import ContextTypes
 
 from config import CHAT_ID, TEST_CHAT_COUNTS, TEST_CHAT_ID
@@ -35,7 +36,11 @@ async def on_any_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def on_error(update, context):
-    if isinstance(context.error, (NetworkError, TimedOut)):
+    if isinstance(context.error, BadRequest):
+        if any(reason in str(context.error).lower() for reason in (
+                "message is not modified", "query is too old", "query id is invalid")):
+            return
+    elif isinstance(context.error, (NetworkError, TimedOut)):
         # временный обрыв связи хостинга с Telegram: не ошибка кода, трейсбек не нужен
         log.warning("Сеть: %s: %s", type(context.error).__name__, context.error)
         return
@@ -50,4 +55,6 @@ async def on_error(update, context):
             except Exception:
                 pass
         return
-    log.error("Ошибка: %s", context.error, exc_info=context.error)
+    log.error("Ошибка: %s", type(context.error).__name__, exc_info=context.error)
+    if getattr(update, "effective_user", None):
+        await report(update, context.bot, context.error)

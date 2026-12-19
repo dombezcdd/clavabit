@@ -4,6 +4,7 @@
 import random
 import re
 import time
+from core.emoji_scope import themed
 from types import SimpleNamespace
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
@@ -30,17 +31,17 @@ def pair_profile_text(row, uid):
     me_r, p_r = urow(uid), urow(p)
     hs = [HOUSES[r["house"]][0] for r in (me_r, p_r) if r and r["house"] in HOUSES]
     pets = db.execute("SELECT * FROM pets WHERE owner IN (?,?)", (uid, p)).fetchall()
-    lines = [f"❤️ Твоя половинка: {link(p, uname(p))}", f"🆔 ID отношений: {row['id']}"]
+    lines = [f"❤️ <b>Твоя пара</b>\n{link(p, uname(p))}\n", f"Номер пары · {row['id']}"]
     if row["married_at"]:
         lines.append(f"💍 В браке с {fmt_when(row['married_at'])}")
     lines.append(spark_line(row))
-    lines.append(f"🕙 Длительность: {fmt_dur(time.time() - row['since'])}")
+    lines.append(f"⏳ Вместе · {fmt_dur(time.time() - row['since'])}")
     if hs:
         lines.append("🏠 Дом: " + ", ".join(hs[:1]))
     if pets:
         lines.append("🐾 Питомцы: " + ", ".join(esc(x["name"]) for x in pets))
-    lines.append(f"👶 Сыновья: {sons}\n👩 Дочери: {len(kids) - sons}")
-    lines.append(f"🎯 Действий: {row['actions'] or 0}")
+    lines.append(f"\n👶 Сыновья · {sons}   Дочери · {len(kids) - sons}")
+    lines.append(f"🎯 Совместные действия · {row['actions'] or 0}")
     if row["offended"]:
         lines.append(f"🙁 {esc(uname(row['offended']))} обиделся(ась)")
     return "\n".join(lines)
@@ -54,6 +55,7 @@ def pair_kb(uid):
         [B("📊 История", callback_data=f"rel:menu:hist:{uid}")]])
 
 
+@themed("love")
 async def rel_answer(bot, chat_id, me_id, accept, reply_to=None, token=None):
     """Ответ на предложение отношений (слова или кнопки). True, если предложение было."""
     pr = db.execute("SELECT * FROM proposals WHERE to_id=?", (me_id,)).fetchone()
@@ -91,6 +93,7 @@ async def rel_answer(bot, chat_id, me_id, accept, reply_to=None, token=None):
     return True
 
 
+@themed("love")
 async def rel_leave_ask(update, context):
     me = update.effective_user
     row = pair_of(me.id)
@@ -107,6 +110,7 @@ async def rel_leave_ask(update, context):
     return True
 
 
+@themed("love")
 async def rel_leave_do(bot, chat_id, uid, reply_to=None):
     row = pair_of(uid)
     if not row:
@@ -128,6 +132,7 @@ async def rel_leave_do(bot, chat_id, uid, reply_to=None):
     return True
 
 
+@themed("love")
 async def rel_offend(update, context):
     me = update.effective_user
     row = pair_of(me.id)
@@ -151,6 +156,7 @@ async def rel_offend(update, context):
     return True
 
 
+@themed("love")
 async def rel_kid_ask(update, context):
     me = update.effective_user
     row = pair_of(me.id)
@@ -171,6 +177,7 @@ async def rel_kid_ask(update, context):
                         markup=kb)
 
 
+@themed("love")
 async def rel_kid_born(bot, chat_id, uid, reply_to=None):
     row = pair_of(uid)
     req = state_get(f"kidreq:{uid}")
@@ -193,6 +200,7 @@ async def rel_kid_born(bot, chat_id, uid, reply_to=None):
     return None
 
 
+@themed("love")
 async def rel_kids_list(update, context):
     row = pair_of(update.effective_user.id)
     kids = kids_of(row["id"]) if row else []
@@ -204,6 +212,7 @@ async def rel_kids_list(update, context):
     await reply(update, "\n".join(lines))
 
 
+@themed("love")
 async def rel_kid_rename(update, context, new):
     row = pair_of(update.effective_user.id)
     kids = kids_of(row["id"]) if row else []
@@ -256,6 +265,7 @@ def top_kb(uid):
                                  [B("⏳ Длительность", callback_data=f"rel:top:dur:{uid}")]])
 
 
+@themed("love")
 async def handle_relation(update, context, low):
     clean = re.sub(r"[!.?,]+$", "", low).strip()
     if not (clean in PROPOSE or clean in ACCEPT or clean in DECLINE or clean in LEAVE
@@ -303,7 +313,7 @@ async def handle_relation(update, context, low):
         u = u or me
         row = pair_of(u.id)
         if not row:
-            await say("У тебя нет пары. Ответь на сообщение человека: «предложить отношения»."
+            await say("💌 <b>У тебя пока нет пары</b>\n\nЧтобы предложить встречаться, ответь на сообщение человека словами «предложить отношения»."
                       if u.id == me.id else f"У {esc(disp(u))} нет пары.")
         else:
             await say(pair_profile_text(row, u.id), None, pair_kb(u.id) if u.id == me.id else None)
@@ -336,6 +346,7 @@ async def handle_relation(update, context, low):
     return True
 
 
+@themed("love")
 async def on_rel_btn(update, context):
     q = update.callback_query
     p = (q.data or "").split(":")
@@ -429,6 +440,7 @@ async def on_rel_btn(update, context):
     await q.answer()
 
 
+@themed("love")
 async def rel_daily(bot):
     """Раз в сутки: списываем содержание пар. Данные читаются заново и меняются без пауз между чтением и записью."""
     d = today()

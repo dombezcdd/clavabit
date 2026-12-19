@@ -95,7 +95,7 @@ async def on_life_btn(update, context):
     if kind == "jpg":
         from telegram import InputMediaPhoto
         from handlers.work import jobs_page, vacancies_image
-        items, cap, kb, cur = jobs_page(uid, int(key) if key.isdigit() else 0)
+        items, cap, kb, cur = jobs_page(uid, int(key) if key.isdigit() else 0, chat=q.message.chat.id)
         try:
             if q.message.photo:
                 await q.edit_message_media(InputMediaPhoto(await vacancies_image(uid, items, cur), caption=cap, parse_mode=HTML), reply_markup=kb)

@@ -4,6 +4,7 @@
 import re
 import time
 
+from core.emoji_scope import themed
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 from core.helpers import reply
@@ -51,6 +52,7 @@ def date_go(uid, place):
                   f"+{gain} 🔥 · всего искр: {new}" + (f" · потрачено {cost} славКоин" if cost else ""))
 
 
+@themed("love")
 async def on_date_btn(update, context):
     q = update.callback_query
     p = (q.data or "").split(":")
@@ -99,6 +101,7 @@ def gift_give(uid, key):
                   f"+{gain} 🔥 · всего искр: {new}").replace("(а)", ea(uid))
 
 
+@themed("love")
 async def on_gift_btn(update, context):
     q = update.callback_query
     p = (q.data or "").split(":")
@@ -114,6 +117,7 @@ async def on_gift_btn(update, context):
 
 
 # ---------- семейный счёт ----------
+@themed("love")
 async def handle_v21(update, context, clean):
     if await games_text(update, context, clean, clean):
         return True
