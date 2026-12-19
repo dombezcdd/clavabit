@@ -76,6 +76,8 @@ async def post_init(app):
     setup_pair_actions()
     from services.pair_history import setup as setup_pair_history
     setup_pair_history()
+    from services.awards import setup as setup_awards
+    setup_awards()
     me = await app.bot.get_me()
     try:
         from services.premoji import setup as premoji_setup
@@ -159,6 +161,8 @@ def main():
     from handlers.backgrounds import register as register_backgrounds
     register_backgrounds(app)
     from handlers.hub import cmd_settings, cmd_today, on_hub
+    from handlers.awards import on_medal
+    app.add_handler(CallbackQueryHandler(on_medal, pattern=r"^medal:"))
     app.add_handler(CallbackQueryHandler(on_hub, pattern=r"^hub:"))
     from handlers.party import button as party_button
     app.add_handler(CallbackQueryHandler(party_button, pattern=r"^party:"))

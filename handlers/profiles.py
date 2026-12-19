@@ -46,16 +46,18 @@ async def send_profile(update, context, u):
 
     touch(u)
     cap = await build_profile(context.bot, urow(u.id))
-    keyboard = None
+    viewer = update.effective_user.id
+    medals = InlineKeyboardButton("🏅 Награды", callback_data=f"medal:{viewer}:{u.id}:open")
+    keyboard = InlineKeyboardMarkup([[medals]])
     if u.id == update.effective_user.id:
         button = InlineKeyboardButton("Изменить фон", url=f"https://t.me/{context.bot.username}?start=flow")
         from handlers.hub import _btn, _setting_link
         keyboard = InlineKeyboardMarkup([[button, _setting_link(context.bot)],
                                          [_btn(u.id, "Значки", "badges"), _btn(u.id, "Репутация", "rep")],
-                                         [_btn(u.id, "Мои теги", "tags")],
+                                         [_btn(u.id, "Мои теги", "tags"), medals],
                                          [_btn(u.id, "Сегодня", "today"), _btn(u.id, "Мои рекорды", "records")]])
     try:
-        card = await flow_card(context.bot, u.id)
+        card = await flow_card(context.bot, u.id, chat_id=update.effective_chat.id)
     except Exception:
         log.exception("Flow profile")
         return await reply(update, cap, reply_markup=keyboard)

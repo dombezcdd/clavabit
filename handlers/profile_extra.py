@@ -40,6 +40,11 @@ async def handle_profile_text(update, context, low, text):
     if update.effective_chat.id not in ALLOWED:
         return False
     me = update.effective_user
+    if (low in ("мои награды", "награды", "наградить", "отозвать награду")
+            or low.startswith(("наградить ", "отозвать награду "))):
+        from handlers.awards import command
+        await command(update, text.strip())
+        return True
     if low in ("теги", "мои теги"):
         from handlers.hub import show
         await show(update, context, "tags")

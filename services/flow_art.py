@@ -240,8 +240,32 @@ def _company_logo(sym):
     return icon.resize((62,62), Image.Resampling.LANCZOS)
 
 
+@lru_cache(maxsize=4)
+def _medal(tier):
+    base, rim, shine = {
+        "обычная": ("#536477", "#acbfd2", "#e4effa"),
+        "редкая": ("#2557b9", "#63b4ff", "#d0eeff"),
+        "эпическая": ("#6c35bb", "#b586ff", "#f3ddff"),
+        "легендарная": ("#bd611d", "#ffba43", "#fff3b6"),
+    }[tier]
+    badge = Image.new("RGBA", (240, 256))
+    d = ImageDraw.Draw(badge)
+    for x, sign in ((76, -1), (164, 1)):
+        d.polygon([(x-26,130),(x+26,130),(x+sign*25+36,249),
+                   (x+sign*25,225),(x+sign*25-36,249)], fill=base)
+    d.ellipse((25, 4, 215, 194), fill=rim, outline=shine, width=5)
+    d.ellipse((41, 20, 199, 178), fill=base, outline=shine, width=3)
+    star = []
+    for i in range(10):
+        a = i * math.pi / 5
+        r = 62 if i % 2 == 0 else 31
+        star.append((120 + r*math.sin(a), 99 - r*math.cos(a)))
+    d.polygon(star, fill=shine)
+    return badge.resize((60, 64), Image.Resampling.LANCZOS)
+
+
 def render(info, avatar=None, theme="386EF3", photo=None):
-    im = flow_canvas(theme, photo)
+    im = ImageOps.expand(flow_canvas(theme, photo), border=(0, 0, 0, 100), fill=DARK)
     draw = ImageDraw.Draw(im)
 
     def label(x, y, text, size, color=WHITE, weight="Regular", anchor="ls"):
@@ -268,6 +292,18 @@ def render(info, avatar=None, theme="386EF3", photo=None):
     label(58, 410, f"Уровень {info['level']}", 23, WHITE, "Bold")
     label(940, 410, f"{int(pct*100)}%", 23, WHITE, "Bold", "rs")
     progress_bar(draw, pct)
+    draw.rounded_rectangle((50, 479, 950, 565), 22, fill="#191f2c")
+    tag = info.get("personal") or ""
+    label(76, 531, "#" if tag else "Тег", 27, "#91bcff", "Bold")
+    tag_text, font = _fit(tag or "не выбран", 28, 380, "Bold", 20)
+    draw.text((104 if tag else 136, 531), tag_text, font=font, anchor="ls", fill=WHITE if tag else GRAY)
+    draw.line((513, 500, 513, 544), fill="#384154", width=2)
+    label(546, 530, "Награды", 23, GRAY, "Bold")
+    amount, font = _fit(str(info.get("award_count", 0)), 28, 78, "Bold", 16)
+    draw.text((663, 532), amount, font=font, anchor="ls", fill=WHITE)
+    for i, tier in enumerate(info.get("medals", [])[:3]):
+        badge = _medal(tier)
+        im.paste(badge, (868 - 62*i, 490), badge)
     rep = info["rep"]
     count = info["voters"]
     stats = [(57, 237, "Репутация", f"{rep:+d}" if rep else "0", f"Оценили: {count}"),
@@ -275,9 +311,9 @@ def render(info, avatar=None, theme="386EF3", photo=None):
              (568, 184, "Серия", str(info["streak"]), "дней подряд"),
              (782, 165, "В чате", str(info["days"]), "дней")]
     for x, width, title, value, desc in stats:
-        label(x, 524, title, 21, GRAY, "Bold")
+        label(x, 624, title, 21, GRAY, "Bold")
         value, f = _fit(value, 47, width, "Bold", 20)
-        draw.text((x-2, 585), value, font=f, fill=WHITE, anchor="ls")
-        label(x, 625, desc, 18, GRAY)
-    _shape(im, "heart", 204, 516)
+        draw.text((x-2, 685), value, font=f, fill=WHITE, anchor="ls")
+        label(x, 725, desc, 18, GRAY)
+    _shape(im, "heart", 204, 616)
     return jpeg(im)
