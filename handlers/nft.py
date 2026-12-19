@@ -3,17 +3,57 @@
 
 import asyncio
 import html
-import os
+import gzip
+import json
+import logging
+import math
+import subprocess
+import tempfile
+from collections import OrderedDict
+from io import BytesIO
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import httpx
 import re
 
-from telegram import LinkPreviewOptions
+from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup as K
+from telegram.error import BadRequest, TelegramError
 
-from config import BASE, CHAT_TAG, HTML
+from config import CHAT_TAG, HTML
 from core.antispam import cooldown
 from core.utils import disp, esc, link
 
 
-NFT_RE = re.compile(r"(?:https?://)?t\.me/nft/([A-Za-z0-9]+)-(\d+)", re.I)
+NFT_RE = re.compile(r"(?<![\w./@])(?:https?://)?t\.me/nft/([a-z0-9]{1,60})-([1-9][0-9]{0,11})(?![\w-])", re.I | re.ASCII)
+LOG = logging.getLogger("nft")
+CACHE = OrderedDict()
+ACTIVE = set()
+LIMIT = 6 * 1024 * 1024
+
+
+def gifts(text):
+    result = {}
+    for match in NFT_RE.finditer(text or ""):
+        name, num = match.groups()
+        result.setdefault((name.lower(), num), (name, num))
+        if len(result) == 3:
+            break
+    return list(result.values())
+
+
+def request_text(message):
+    text = (message.text or "").strip()
+    if not re.match(r"^(?:!|(?:гиф|gif|нфт|nft)(?:\s|$))", text, re.I):
+        return None
+    if NFT_RE.search(text):
+        return text
+    if text.lower() in ("гиф", "gif", "нфт", "nft", "!") and message.reply_to_message:
+        ref = message.reply_to_message
+        other = ref.text or ref.caption or ""
+        if NFT_RE.search(other):
+            return other
+    return None
 
 
 def _pattern_tile(card_bytes, S):
@@ -21,7 +61,10 @@ def _pattern_tile(card_bytes, S):
     с моделью и заливает его цветом фона. Остаётся фон с узором."""
     from io import BytesIO
     from PIL import Image, ImageDraw, ImageFilter, ImageStat
-    im = Image.open(BytesIO(card_bytes)).convert("RGB")
+    im = Image.open(BytesIO(card_bytes))
+    if im.width * im.height > 4_000_000:
+        raise ValueError("card size")
+    im = im.convert("RGB")
     w, h = im.size
     m = int(min(w, h) * 0.03)                      # срезаем рамку
     im = im.crop((m, m, w - m, h - m)).resize((S, S), Image.LANCZOS)
@@ -53,10 +96,10 @@ def _cards_to_gif(items, out):
     k = len(items)
     anims = [LottieAnimation.from_data(it[0]) for it in items]
     totals = [max(1, a.lottie_animation_get_totalframe()) for a in anims]
-    fps = anims[0].lottie_animation_get_framerate() or 30
+    rates = [min(120, max(1, a.lottie_animation_get_framerate() or 30)) for a in anims]
     FOOT = 56
     if k == 1:
-        S, W, H, cols, gap = 380, 800, 450, 1, 0
+        S, W, H, cols, gap = 414, 480, 456, 1, 0
         H += FOOT
     else:
         S, gap, cols = 250, 16, min(3, k)
@@ -96,142 +139,217 @@ def _cards_to_gif(items, out):
             pos.append(((W - S) // 2, (H - FOOT - S) // 2))
         else:
             pos.append((gap + c * (S + gap), gap + r * (S + gap)))
-    n = max(totals)
-    step = max(1, n // 55)
+    seconds = min(6, max(total / rate for total,rate in zip(totals,rates)))
+    n = max(2, min(48, math.ceil(seconds*20)))
+    delay = max(30, round(seconds*100/n)*10)
     gs = int(S * 0.8)
     frames = []
-    for i in range(0, n, step):
+    for i in range(n):
         canvas = base.copy()
         for j, a in enumerate(anims):
-            fr = a.render_pillow_frame(frame_num=i % totals[j], width=gs, height=gs).convert("RGBA")
+            fr = a.render_pillow_frame(frame_num=int(i * seconds * rates[j] / n) % totals[j], width=gs, height=gs).convert("RGBA")
             t = tiles[j].convert("RGBA")
             t.alpha_composite(fr, ((S - gs) // 2, (S - gs) // 2))
             canvas.paste(t.convert("RGB"), pos[j], rmask)
         frames.append(canvas.convert("P", palette=Image.ADAPTIVE, colors=256, dither=Image.NONE))
-    frames[0].save(out, save_all=True, append_images=frames[1:], loop=0,
-                   duration=int(1000 / max(fps, 1) * step), disposal=2, optimize=False)
+    frames[0].save(out, format="GIF", save_all=True, append_images=frames[1:], loop=0,
+                   duration=delay, disposal=2, optimize=False)
 
 
-async def fetch_nft_source(name, num):
-    """Возвращает ('lottie', json_str, bg) | ('file', path, None) | None."""
-    import gzip
-    import httpx
-    slug = f"{name}-{num}".lower()
-    page = f"https://t.me/nft/{name}-{num}"
-    cands, bg, card = [], (45, 45, 55), None
-    async with httpx.AsyncClient(timeout=25, follow_redirects=True,
-                                 headers={"User-Agent": "Mozilla/5.0"}) as c:
-        for suffix in (".large.jpg", ".medium.jpg", ".webp"):
-            try:
-                rr = await c.get(f"https://nft.fragment.com/gift/{slug}{suffix}")
-                if rr.status_code == 200 and len(rr.content) > 2000:
-                    card = rr.content
-                    break
-            except Exception:
-                pass
+
+async def _read(client, url, limit=LIMIT):
+    try:
+        for _ in range(3):
+            parsed = urlsplit(str(url))
+            host = parsed.hostname or ""
+            if parsed.scheme != "https" or parsed.port not in (443,None) or not (
+                    host in ("t.me","nft.fragment.com","telegram.org") or
+                    host.endswith((".telegram.org",".telesco.pe",".cdn-telegram.org"))):
+                return
+            async with client.stream("GET", url) as response:
+                if response.is_redirect and response.next_request:
+                    url = response.next_request.url
+                    continue
+                if response.status_code != 200:
+                    return
+                buf = bytearray()
+                async for chunk in response.aiter_bytes(65536):
+                    if len(buf)+len(chunk)>limit:
+                        return
+                    buf.extend(chunk)
+                return bytes(buf)
+    except (httpx.HTTPError, ValueError):
+        return
+
+
+def _parse(raw):
+    if not raw:
+        return
+    if raw.startswith((b"GIF87a", b"GIF89a")):
+        return "gif", raw
+    if raw[4:8] == b"ftyp":
+        return "mp4", raw
+    if raw[:4] == b"\x1a\x45\xdf\xa3":
+        return "webm", raw
+    try:
+        if raw[:2] == b"\x1f\x8b":
+            with gzip.GzipFile(fileobj=BytesIO(raw)) as z:
+                raw = z.read(LIMIT+1)
+        if len(raw)>LIMIT:
+            return
+        text = raw.decode("utf-8-sig")
+        data = json.loads(text)
+        if (isinstance(data,dict) and data.get("layers") and isinstance(data["layers"],list)
+                and 0 < float(data["fr"]) <= 240 and float(data["op"]) > float(data.get("ip",0))):
+            return "lottie", text
+    except (ValueError, KeyError, TypeError, OSError, EOFError, RecursionError):
+        return
+
+
+async def _model(client, root, slug):
+    for suffix in (".lottie.json", ".tgs"):
+        result = _parse(await _read(client, root+suffix))
+        if result:
+            return result
+    page = await _read(client, f"https://t.me/nft/{slug}", 512000)
+    if not page:
+        return
+    urls = re.findall(r'https://[^\s"\'<>\\)]+\.(?:tgs|json|mp4|webm|gif)(?:\?[^\s"\'<>\\)]*)?',
+                      html.unescape(page.decode("utf-8","ignore")), re.I)
+    for url in list(dict.fromkeys(urls))[:4]:
+        result = _parse(await _read(client, url))
+        if result:
+            return result
+
+
+async def fetch_nft_source(client, gift):
+    slug = "-".join(gift)
+    root = "https://nft.fragment.com/gift/" + slug.lower()
+    try:
+        model = await asyncio.wait_for(_model(client,root,slug), 16)
+        if not model or model[0]!="lottie":
+            return model
         try:
-            r = await c.get(page)
-            txt = html.unescape(r.text)
-            cands += re.findall(r'https?://[^\s"\'<>\\)]+\.(?:tgs|json|webm|mp4|gif)(?:\?[^\s"\'<>\\)]*)?', txt)
-            mm = re.search(r'og:image"\s+content="([^"]+)"', txt)
-            if mm:
-                try:
-                    from io import BytesIO
-                    from PIL import Image
-                    raw_img = (await c.get(mm.group(1))).content
-                    im = Image.open(BytesIO(raw_img)).convert("RGB")
-                    bg = im.getpixel((6, 6))
-                    if card is None:
-                        card = raw_img
-                except Exception:
-                    pass
-        except Exception as e:
-            print("NFT: страница не открылась:", e)
-        cands += [f"https://nft.fragment.com/gift/{slug}.lottie.json",
-                  f"https://nft.fragment.com/gift/{slug}.tgs"]
-        seen = set()
-        for u in cands:
-            if u in seen:
-                continue
-            seen.add(u)
-            try:
-                r = await c.get(u)
-                if r.status_code != 200 or not r.content:
-                    continue
-                path = u.split("?")[0].lower()
-                if path.endswith((".mp4", ".gif")):
-                    out = os.path.join(BASE, f"nft_{slug}" + path[-4:])
-                    open(out, "wb").write(r.content)
-                    return ("file", out, None)
-                if path.endswith(".webm"):
-                    continue
-                raw = r.content
-                if raw[:2] == b"\x1f\x8b":
-                    raw = gzip.decompress(raw)
-                return ("lottie", raw.decode("utf-8"), tuple(bg), card)
-            except Exception as e:
-                print("NFT: источник не подошёл:", u, "->", repr(e)[:200])
-    return None
+            card = await asyncio.wait_for(_read(client, root+".medium.jpg", 2000000), 3)
+        except asyncio.TimeoutError:
+            card = None
+        return "lottie", (model[1], (52,54,76), card)
+    except Exception as exc:
+        LOG.warning("NFT source %s: %s", slug, type(exc).__name__)
 
 
-async def _nft_build(update, found, tmp):
-    srcs = [await fetch_nft_source(n, u) for n, u in found]
-    srcs = [s for s in srcs if s]
-    lot = [(s[1], s[2], s[3]) for s in srcs if s[0] == "lottie"]
-    files = [s[1] for s in srcs if s[0] == "file"]
-    tmp += files
-    if lot:
-        gif = os.path.join(BASE, f"nft_{update.effective_message.message_id}.gif")
-        tmp.append(gif)
-        async with NFT_LOCK:
-            await asyncio.to_thread(_cards_to_gif, lot, gif)
-        return gif
-    return files[0] if files else None
+def _convert_webm(raw):
+    import imageio_ffmpeg
+    with tempfile.TemporaryDirectory(prefix="clava-nft-") as folder:
+        src, dst = Path(folder)/"in.webm", Path(folder)/"out.mp4"
+        src.write_bytes(raw)
+        subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-nostdin","-loglevel","error",
+                        "-threads","1","-protocol_whitelist","file","-f","matroska","-i",str(src),
+                        "-t","6","-an","-vf","scale=480:480:force_original_aspect_ratio=decrease:force_divisible_by=2,fps=20",
+                        "-c:v","libx264","-pix_fmt","yuv420p","-threads","1","-movflags","+faststart",str(dst)],
+                       check=True, timeout=15, capture_output=True)
+        return dst.read_bytes()
+
+
+def _render(models):
+    buf = BytesIO()
+    _cards_to_gif(models,buf)
+    return buf.getvalue()
+
+def _labels(found, user):
+    lines, buttons = [], []
+    for name,num in found:
+        title = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name)
+        lines.append(f"🎁 <b>{title}</b> #{num}")
+        buttons.append([B(f"Открыть {title[:36]} #{num}",url=f"https://t.me/nft/{name}-{num}")])
+    lines.append("\nЗапросил " + link(user.id, disp(user)[:48]))
+    return "\n".join(lines), K(buttons)
+
+
+def _key(found):
+    return tuple((name.lower(),num) for name,num in found)
+
+
+async def _fallback(update, found):
+    cap, kb = _labels(found,update.effective_user)
+    await update.effective_message.reply_text(
+        cap + "\n\nНе получилось загрузить анимацию. Открой подарок по кнопке ниже.",
+        parse_mode=HTML,reply_markup=kb)
+
+
+async def _cached(update, found):
+    key = _key(found)
+    if key not in CACHE:
+        return False
+    cap, kb = _labels(found,update.effective_user)
+    try:
+        await update.effective_message.reply_animation(CACHE[key],caption=cap,parse_mode=HTML,reply_markup=kb)
+        if key in CACHE:
+            CACHE.move_to_end(key)
+        return True
+    except BadRequest:
+        CACHE.pop(key,None)
+        return False
+
+
+async def _send(update, found, kind, data):
+    cap, kb = _labels(found, update.effective_user)
+    models = data if kind=="lottie" else None
+    try:
+        if kind in ("webm","lottie"):
+            async with NFT_LOCK:
+                data = await asyncio.to_thread(_render if kind=="lottie" else _convert_webm, data)
+        file = BytesIO(data)
+        file.name = "gift.gif" if kind in ("lottie","gif") else "gift.mp4"
+        sent = await update.effective_message.reply_animation(file,caption=cap,parse_mode=HTML,reply_markup=kb)
+        if sent.animation:
+            CACHE[_key(found)] = sent.animation.file_id
+            if len(CACHE)>128:
+                CACHE.popitem(last=False)
+    except Exception as exc:
+        LOG.warning("NFT %s: %s",kind,type(exc).__name__)
+        if models and len(found)>1 and isinstance(data,list):
+            for gift, model in zip(found,models):
+                await _send(update,[gift],"lottie",[model])
+            return
+        await _fallback(update,found)
+
+
+async def _deliver(update, context, found, uid):
+    try:
+        if await _cached(update,found):
+            return
+        try:
+            await context.bot.send_chat_action(update.effective_chat.id,"upload_video")
+        except TelegramError:
+            pass
+        async with httpx.AsyncClient(timeout=5,headers={"User-Agent":"Mozilla/5.0"}) as client:
+            sources = await asyncio.gather(*(fetch_nft_source(client,g) for g in found))
+        lot = [(g,s[1]) for g,s in zip(found,sources) if s and s[0]=="lottie"]
+        if lot:
+            await _send(update,[g for g,_ in lot],"lottie",[m for _,m in lot])
+        missing = []
+        for gift,source in zip(found,sources):
+            if not source:
+                missing.append(gift)
+            elif source[0]!="lottie":
+                await _send(update,[gift],*source)
+        if missing:
+            await _fallback(update,missing)
+    except TelegramError as exc:
+        LOG.warning("NFT Telegram: %s",type(exc).__name__)
+    finally:
+        ACTIVE.discard(uid)
 
 
 async def handle_nft(update, context, text):
-    found = []
-    for mm in NFT_RE.finditer(text):
-        key = (mm.group(1), mm.group(2))
-        if key not in found:
-            found.append(key)
-    found = found[:3]
-    if not cooldown(("nft", update.effective_user.id), 20):
-        return await update.effective_message.reply_text("Подожди немного перед следующей NFT-ссылкой ⏳")
-    caps = []
-    for name, num in found:
-        caps.append(f"🎁 <b>{esc(re.sub(r'(?<!^)(?=[A-Z])', ' ', name))}</b> #{esc(num)}")
-    caption = ("\n".join(caps) + "\n" +
-               f"Запросил: {link(update.effective_user.id, disp(update.effective_user))}")
-    gif, tmp = None, []
-    try:
-        await context.bot.send_chat_action(update.effective_chat.id, "upload_video")
-        gif = await asyncio.wait_for(_nft_build(update, found, tmp), 120)
-    except ImportError:
-        print("NFT: не установлены rlottie-python/Pillow. Выполни: py -m pip install rlottie-python Pillow")
-    except Exception as e:
-        print("NFT: ошибка:", repr(e)[:200])
-        gif = None
-    if gif:
-        try:
-            with open(gif, "rb") as f:
-                await update.effective_message.reply_animation(f, caption=caption, parse_mode=HTML)
-            return
-        except Exception as e:
-            print("NFT: не удалось отправить gif:", repr(e)[:200])
-        finally:
-            for p in tmp:
-                try:
-                    os.remove(p)
-                except OSError:
-                    pass
-    for p in tmp:
-        try:
-            os.remove(p)
-        except OSError:
-            pass
-    links = "\n".join(f"<a href=\"https://t.me/nft/{n}-{u}\">Открыть NFT {esc(n)} #{esc(u)}</a>" for n, u in found)
-    await update.effective_message.reply_text(
-        f"{caption}\n{links}", parse_mode=HTML,
-        link_preview_options=LinkPreviewOptions(
-            url=f"https://t.me/nft/{found[0][0]}-{found[0][1]}", prefer_large_media=True, show_above_text=True))
+    found = gifts(text)
+    uid = update.effective_user.id
+    if not found:
+        return
+    if uid in ACTIVE or not cooldown(("nft",uid),20):
+        return await update.effective_message.reply_text("Между запросами NFT нужно подождать 20 секунд.")
+    if len(ACTIVE)>=3:
+        return await update.effective_message.reply_text("Сейчас готовлю несколько анимаций. Попробуй через 20 секунд.")
+    ACTIVE.add(uid)
+    context.application.create_task(_deliver(update,context,found,uid),update=update)

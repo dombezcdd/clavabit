@@ -54,7 +54,7 @@ from handlers.media_admin import cmd_pic_add, cmd_pic_clear, cmd_pic_list
 from handlers.menu import cmd_doc_update, private_menu
 from handlers.minigames import cmd_coin, cmd_dice, cmd_slots
 from handlers.moderation import cmd_member_card, cmd_my_rights, cmd_admin, cmd_award, cmd_ban, cmd_mute, cmd_mutelist, cmd_question, cmd_quiz, cmd_stat, cmd_tag, cmd_topwords, cmd_unban, cmd_unmute, cmd_untag, cmd_warn, cmd_warns, cmd_unwarn
-from handlers.nft import NFT_RE, handle_nft
+from handlers.nft import request_text, handle_nft
 from handlers.profiles import cmd_month, cmd_quests, cmd_quiztop, cmd_top, cmd_week
 from handlers.ranks_admin import cmd_access, cmd_admins, cmd_demote, cmd_promote
 from handlers.relations import handle_relation
@@ -286,9 +286,9 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         db.commit()
         return await reply(update, "Ты вышел из созыва 🔕" if val == 0 else "Ты снова в созыве 🔔")
 
-    nm = NFT_RE.search(text)
-    if nm and (text.startswith("!") or low.startswith(("гиф", "gif", "нфт", "nft"))):
-        return await handle_nft(update, context, text)
+    nft_text = request_text(msg)
+    if nft_text:
+        return await handle_nft(update, context, nft_text)
 
     m = REP_RE.match(low)
     if m:
