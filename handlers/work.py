@@ -19,6 +19,7 @@ from core.utils import disp, esc, link, today, urow
 from database.db import db
 from handlers.common import life_send, own_kb
 from services.court import jail_left
+from services import work_access
 from services.clans import PTS_SHIFT, war_add
 from services.finance import SALARY_TAX, tax_rate
 from services.economy import coins_of, give_coins
@@ -36,7 +37,7 @@ _work_render = asyncio.Semaphore(1)
 def jobs_page(uid, page=0):
     """-> (items для карточки, подпись, кнопки, текущая страница, всего страниц, строка)"""
     row = urow(uid)
-    lines = ["💼 <b>Биржа труда</b>"]
+    lines = ["💼 <b>Биржа труда</b>", f"Для смен нужно {work_access.REQUIRED} сообщений в чате каждый день."]
     if row["job"] in JOBS:
         lines.append(f"\nТвоя профессия · <b>{esc(JOBS[row['job']][0])}</b>\n\nНапиши «работать», чтобы начать смену.\nЧтобы сменить профессию, сначала напиши «уволиться».")
     lines.append("")
@@ -90,7 +91,7 @@ async def life_jobs_find(update, context):
 
 def _work_gate(uid):
     """Текст отказа, если работать пока нельзя: лимит смен в день."""
-    from services.xp import QUEST_TITLES, progress, quests_for
+    from services.xp import progress
     d = today()
     prog = progress(uid, d)
     if prog["shifts"] >= MAX_SHIFTS_DAY:
@@ -113,6 +114,9 @@ async def life_work(update, context):
     block = _work_gate(me.id)
     if block:
         return await reply(update, block)
+    chat = update.effective_chat.id
+    if work_access.count(chat, me.id) < work_access.REQUIRED:
+        return await reply(update, work_access.status(chat, me.id))
     name, base, cd, req = JOBS[row["job"]]
     left = (row["last_work"] or 0) + job_cd_hours(row) * 3600 - time.time()
     if left > 0:
@@ -212,7 +216,7 @@ def _time_label(minutes):
     return fmt_minutes(minutes).replace(".", "")
 
 
-def _availability(row):
+def _availability(row, chat):
     pause = job_cd_hours(row)
     left = (row["last_work"] or 0) + pause * 3600 - time.time()
     if _work_gate(row["user_id"]):
@@ -220,6 +224,8 @@ def _availability(row):
         current = now()
         midnight = current.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
         left = max(left, (midnight - current).total_seconds())
+    elif work_access.count(chat, row["user_id"]) < work_access.REQUIRED:
+        return f"после {work_access.REQUIRED} сообщений", _time_label(round(pause * 60))
     return ("через " + _time_label(math.ceil(left / 60)) if left > 0 else "доступна сейчас",
             _time_label(round(pause * 60)))
 
@@ -299,7 +305,7 @@ async def finish_task(bot, chat_id, uid, reply_to=None, mult=1.0, score=None):
         log.exception("Не удалось проверить состояние сотрудника")
     name = JOBS[row["job"]][0]
     rank = career_title(shifts)
-    available, _ = _availability(current)
+    available, _ = _availability(current, chat_id)
     balance = coins_of(uid)
     status = (f"Поздравляем с повышением!\nНовое звание · <b>{rank}</b>"
               if promotion_bonus else "Смена успешно завершена!")
@@ -374,7 +380,7 @@ async def life_job_my(update, context, *, hired=False):
     if row["job"] not in JOBS:
         return await reply(update, "У тебя нет работы. Напиши «найти работу» 💼")
     name, base, cd, req = JOBS[row["job"]]
-    available, pause = _availability(row)
+    available, pause = _availability(row, update.effective_chat.id)
     t = open_task(me.id)
     if t and t["expires"] > time.time():
         available = "смена идёт"
@@ -392,6 +398,7 @@ async def life_job_my(update, context, *, hired=False):
             f"<i>База · {shown_pay(base)} · {' · '.join(extra)}</i>\n\n"
             f"Смен завершено · {sh}\n{_until(sh)}\n\n"
             f"Перерыв · {pause}\n⏳ {next_text}")
+    text += "\n\n" + work_access.status(update.effective_chat.id, me.id)
     if hired:
         text = f"Ты устроился на работу!\n\n{text}\n\nЧтобы начать смену, напиши «работать»."
     from services.flow_details import employee_card

@@ -176,6 +176,70 @@ def jpeg(im):
     return buf
 
 
+@lru_cache(maxsize=13)
+def _company_logo(sym):
+    colors = dict(zip("SVD SPL SLM SLC SLB SOZ STS SYX SBX SBN SDG SPP SGM".split(),
+                      "86e7bd bba1ff 77c3ff ffd285 ff93cb 77ddf3 ff979a ffac80 a8e8a0 80e5ce ffd491 a5e689 c7abff".split()))
+    ink = "#" + colors.get(sym, "ffffff")
+    icon = Image.new("RGBA", (256,256))
+    d = ImageDraw.Draw(icon)
+    d.rounded_rectangle((2,2,253,253), 78, fill="#131829", outline=ink, width=5)
+
+    def line(*coords):
+        d.line([v*8 for v in coords], fill=ink, width=15, joint="curve")
+
+    def ring(x,y,r):
+        d.ellipse(((x-r)*8,(y-r)*8,(x+r)*8,(y+r)*8), outline=ink, width=14)
+
+    if sym == "SVD":
+        line(6,13,16,7,26,13,16,19,6,13)
+        line(6,18,16,24,26,18)
+    elif sym == "SPL":
+        line(16,12,11,10,7,13,7,18,11,25,16,24,21,25,25,16,24,12,21,10,16,12)
+        line(16,9,20,5)
+    elif sym == "SLM":
+        for x in (6,12,18):
+            line(x,23,x+7,9)
+    elif sym == "SLC":
+        d.arc((48,48,208,208),45,315,fill=ink,width=15)
+        line(20,12,13,12,12,16,19,16,18,20,12,20)
+    elif sym == "SLB":
+        ring(12,18,6)
+        ring(20,18,6)
+        line(15,10,18,6,23,6,20,9,15,10)
+    elif sym == "SOZ":
+        line(7,12,16,7,25,12,25,21,16,26,7,21,7,12,16,17,25,12)
+        line(16,17,16,26)
+    elif sym == "STS":
+        line(18,5,8,18,15,18,14,27,24,14,17,14,18,5)
+    elif sym == "SYX":
+        line(8,8,16,17,24,8)
+        line(16,17,16,25)
+    elif sym == "SBX":
+        ring(22,17,4)
+        line(7,13,21,13,21,20,17,25,11,25,7,20,7,13)
+        for x in (11,16):
+            line(x,7,x,10)
+    elif sym == "SBN":
+        line(6,13,16,6,26,13,6,13)
+        for x in (10,16,22):
+            line(x,15,x,22)
+        line(6,25,26,25)
+    elif sym == "SDG":
+        line(7,15,8,6,14,11,18,11,24,6,25,17,22,23,16,25,10,23,7,15)
+        for x in (12,20):
+            line(x,15,x,17)
+        line(14,20,18,20)
+    elif sym == "SPP":
+        for x in (11,21):
+            ring(x,12,4)
+        line(7,14,5,18,9,23,23,23,27,18,25,14)
+        line(11,19,21,19)
+    elif sym == "SGM":
+        line(23,8,9,8,17,16,9,24,23,24)
+    return icon.resize((62,62), Image.Resampling.LANCZOS)
+
+
 def render(info, avatar=None, theme="386EF3", photo=None):
     im = flow_canvas(theme, photo)
     draw = ImageDraw.Draw(im)
@@ -190,6 +254,9 @@ def render(info, avatar=None, theme="386EF3", photo=None):
         from services.season_art import border
         ring = border(*map(int, frame.groups()))
         im.paste(ring, (11, 11), ring)
+    for index, sym in enumerate(info.get("logos", ())[:3]):
+        badge = _company_logo(sym)
+        im.paste(badge, (221 + index*73, 82), badge)
     name, f = _fit(name, 88, 585 if info["owner"] else 640, "ExtraBold", 42)
     draw.text((52, 274), name, font=f, anchor="ls", fill=WHITE, stroke_width=int(bool(photo)), stroke_fill=DARK)
     if info["owner"]:

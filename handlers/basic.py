@@ -10,6 +10,9 @@ from handlers.miniapp import claim_from_start
 async def cmd_start(update, context):
     private = update.effective_chat.type == "private"
     args = getattr(context, "args", None) or []
+    if private and args and (args[0] == "exchange" or args[0].startswith("exchange_")):
+        from handlers.finance import exchange_private
+        return await exchange_private(update, context, args[0].partition("_")[2])
     if private and args and args[0].startswith("party_"):
         from handlers.party import private_card
         return await private_card(update, context, args[0][6:])

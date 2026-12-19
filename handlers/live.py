@@ -73,7 +73,9 @@ def _render_one(sess, sym):
     spread = max(0.01, round(s["price"] * 0.0015, 2))
     mood = "🟢 покупают" if d > 0 else "🔴 продают" if d < 0 else "⚪ штиль"
     vol = "▮" * min(8, 1 + int(abs(d) / max(0.01, s["price"]) * 1500)) 
-    hist = history(sym)
+    from services.market_view import points, window
+    stamp = time.time()
+    hist = window(points(sym, stamp), stamp, 1, 100000) + [s["price"]]
     return (f"📡 <b>LIVE · {s['sym']}</b> · {esc(s['name'])}   <code>{_clock()}</code>\n<pre>"
             f"{s['price']:>8.2f} {COIN} {_arrow(c)} {c:+.2f}%\n"
             f"{_spark(pts or hist, 30)}\n"
@@ -305,5 +307,5 @@ async def on_live_btn(update, context):
         net, profit, fee, n = res
         from services.xp import quest_hit
         await quest_hit(context.bot, me.id, "stock", chat)
-        return await q.answer(f"📤 Продано {n} {sym}: +{net} {COIN}, сделка {profit:+d}" + __import__("re").sub("<[^>]+>", "", pop_event()), show_alert=True)
+        return await q.answer(f"📤 Продано {n} {sym}: +{net} {COIN}, комиссия {fee}, сделка {profit:+d}" + __import__("re").sub("<[^>]+>", "", pop_event()), show_alert=True)
     await q.answer()

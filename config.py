@@ -64,4 +64,5 @@ MONO_MAX_ROUNDS = 25       # кругов до подсчёта богатств
 MONO_TURN_TIMEOUT = 120    # секунд на ход, потом бот сам бросит кубики
 MONO_IDLE_END = 1200       # секунд без действий людей: игра закрывается
 
-BOT_VERSION = 214
+EXCHANGE_URL = os.getenv("EXCHANGE_URL", "https://dombezcdd.github.io/clavabit/exchange.html")
+BOT_VERSION = 215

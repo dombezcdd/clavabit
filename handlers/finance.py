@@ -6,10 +6,12 @@ import re
 import time
 from datetime import datetime
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto
+from telegram import WebAppInfo, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto
 from telegram.error import BadRequest, NetworkError, RetryAfter, TimedOut
 
-from config import ALLOWED, CHAT_ID, HTML, QUIET_HOURS, TZ, TZ_HOURS
+from services import market_view as market
+from services.finance import STOCKS
+from config import EXCHANGE_URL, ALLOWED, CHAT_ID, HTML, QUIET_HOURS, TZ, TZ_HOURS
 from core.logger import log
 from core.helpers import reply
 from core.utils import disp, esc, link, now, touch
@@ -271,40 +273,79 @@ async def _send_photo(target, data, caption, reply_markup=None, key=None, **kw):
     return await target.reply_text(caption, parse_mode=HTML, reply_markup=reply_markup)
 
 
-def _why_txt(sym):
-    from services.stock_news import last_why
-    w = last_why(sym)
-    return esc(w[0]) if w else ""
-
-
 def _caption():
-    init_stocks()
-    lines = ["📈 <b>Биржа</b>"]
-    for s in db.execute("SELECT * FROM stocks ORDER BY rowid").fetchall():
-        ch = (s["price"] - s["prev"]) / s["prev"] * 100 if s["prev"] else 0
-        lines.append(f"{'🟢' if ch >= 0 else '🔴'} <b>{s['sym']}</b> {esc(s['name'])}: {s['price']:.2f} ({ch:+.1f}%)")
-    ch = [((x["price"] - x["prev"]) / x["prev"] * 100 if x["prev"] else 0, x["sym"])
-          for x in db.execute("SELECT * FROM stocks").fetchall()]
-    if ch:
-        up, dn = max(ch), min(ch)
-        lines.append(f"\n🚀 Рост: <b>{up[1]}</b> {up[0]:+.1f}% · 📉 Падение: <b>{dn[1]}</b> {dn[0]:+.1f}%")
-        for sym, mark in ((up[1], "🚀"), (dn[1], "📉")):
-            w = _why_txt(sym)
-            if w:
-                lines.append(f"{mark} <b>{sym}</b>: {w}")
-    lines.append(f"\n«купить акции SVD 5» · «продать акции SVD все» · «портфель»\n"
-                 f"Цены меняются раз в 45 мин (следующее обновление через ~{_next_update()} мин). Лимит вложений {STOCK_DAY_LIMIT} {COIN}/сутки, "
-                 f"до {STOCK_MAX_QTY} акций одной компании, комиссия {int(STOCK_FEE * 100)}% при продаже")
+    lines = ["📈 <b>Биржа · изменение за последний тик</b>", ""]
+    for s in db.execute("SELECT * FROM stocks ORDER BY rowid"):
+        change = (s["price"]/s["prev"]-1)*100 if s["prev"] else 0
+        lines.append(f"<b>{s['sym']}</b> · {esc(s['name'])}   {s['price']:.2f} ({change:+.1f}%)")
+    lines.append(f"\nСледующий расчёт через {_next_update()} мин · комиссия 4–8%\n"
+                 f"До {STOCK_DAY_LIMIT} монет в сутки и {STOCK_MAX_QTY} акций одной компании.")
     return "\n".join(lines)
 
 
-def _list_kb():
+def _personal(username, sym=""):
+    url = f"https://t.me/{username}?start=exchange"
+    B = InlineKeyboardButton
+    return [[B("Портфель", url=url), B("История", url=url+"_history"),
+             B("Новости", callback_data="stk:news")],
+            [B("Открыть Mini App ↗", url=url+("_"+sym if sym else ""))]]
+
+
+async def exchange_private(update, context, target=""):
+    uid = update.effective_user.id
+    msg = update.effective_message
+    if update.effective_chat.type != "private":
+        return
+    if not db.execute("SELECT 1 FROM users WHERE user_id=?", (uid,)).fetchone():
+        return await msg.reply_text("Сначала напиши «биржа» в чате Clavabit.")
+    init_stocks()
+    if target not in {x[0] for x in STOCKS} | {"history"}:
+        target = ""
+    url = EXCHANGE_URL + "#s=" + market.snapshot(uid, STOCKS, STOCK_FEE, target)
+    lines = ["<b>Личная биржа</b> · " + now().strftime("%d.%m %H:%M")]
+    if target == "history":
+        for t in market.trades(uid):
+            sold = t["qty"] < 0
+            lines.append(f"{datetime.fromtimestamp(t['ts'], TZ):%d.%m %H:%M} · {t['sym']} × {abs(t['qty'])}\n"
+                         + (f"Продажа +{t['amount']} · комиссия {t['fee']} · итог {t['profit']:+d}" if sold
+                            else f"Покупка −{t['amount']}"))
+        if len(lines) == 1:
+            lines.append("Новых сделок пока нет.")
+    else:
+        cents = cost = 0
+        prior = market.turnover(uid)
+        for r in db.execute("SELECT h.*,s.price FROM holdings h JOIN stocks s ON h.sym=s.sym WHERE user_id=?", (uid,)):
+            value = round(r["price"]*100) * r["qty"]
+            cents += value
+            cost += r["cost"]
+            lines.append(f"{r['sym']} × {r['qty']} · {value/100:.2f} сК до комиссии")
+        total, fees = market.quote(cents, STOCK_FEE, prior)
+        lines.append(f"При продаже всего портфеля комиссия {fees} сК. К зачислению {total} сК · итог {total-cost:+d} сК" if len(lines)>1 else "Портфель пока пуст.")
+        lines.append(f"Продажи сегодня {prior/100:.2f} сК. {market.FEE_TEXT}")
+    lines.append("В приложении данные на момент открытия этой карточки. Обнови её после сделки.")
+    B = InlineKeyboardButton
+    kb = InlineKeyboardMarkup([[B("Открыть Mini App", web_app=WebAppInfo(url=url))],
+                               [B("Обновить", callback_data="stk:refresh:"+target),
+                                B("Портфель" if target=="history" else "История",
+                                  callback_data="stk:refresh:" + ("" if target=="history" else "history"))]])
+    if update.callback_query:
+        try:
+            return await msg.edit_text("\n\n".join(lines), parse_mode=HTML, reply_markup=kb)
+        except BadRequest as exc:
+            if "not modified" not in str(exc):
+                raise
+            return
+    await msg.reply_text("\n\n".join(lines), parse_mode=HTML, reply_markup=kb, protect_content=True)
+
+
+def _list_kb(username):
     syms = [s["sym"] for s in db.execute("SELECT sym FROM stocks ORDER BY rowid").fetchall()]
     rows = [[InlineKeyboardButton(x, callback_data=f"stk:o:{x}") for x in syms[i:i + 4]] for i in range(0, len(syms), 4)]
     rows.append([InlineKeyboardButton("📡 Табло LIVE", callback_data="lv:new:all")])
-    rows.append([InlineKeyboardButton("💼 Портфель", callback_data="stk:p"),
-                 InlineKeyboardButton("🏆 Топ инвесторов", callback_data="stk:t")])
-    return InlineKeyboardMarkup(rows)
+    rows.append([InlineKeyboardButton("Топ инвесторов", callback_data="stk:t")])
+    rows.append([InlineKeyboardButton("За неделю", callback_data="stk:week"),
+                 InlineKeyboardButton("Достижения", callback_data="stk:awards")])
+    return InlineKeyboardMarkup(rows + _personal(username))
 
 
 def _spark(vals, n=16):
@@ -318,33 +359,33 @@ def _spark(vals, n=16):
     return "".join("▁▂▃▄▅▆▇█"[int((v - lo) / (hi - lo) * 7)] for v in vals)
 
 
-def _card(uid, s):
-    h = holding(uid, s["sym"])
-    ch = (s["price"] - s["prev"]) / s["prev"] * 100 if s["prev"] else 0
-    hist = history(s["sym"])
-    lines = [f"{'🟢' if ch >= 0 else '🔴'} <b>{s['sym']}</b> · {esc(s['name'])}",
-             f"Цена: <b>{s['price']:.2f}</b> {COIN} ({ch:+.1f}%) · за сутки: {min(hist):.2f}…{max(hist):.2f}",
-             f"<code>{_spark(hist)}</code>" + (" · ⚠️ высокий риск (мемкоин)" if s["vol"] >= 0.10 else ""),
-             f"У тебя: {h['qty'] if h else 0} шт. · баланс {coins_of(uid)} {COIN}",
-             f"Лимит вложений сегодня: {spent_today(uid)}/{STOCK_DAY_LIMIT} · комиссия продажи {int(STOCK_FEE * 100)}%"]
-    if h:
-        now_v = int(s["price"] * h["qty"])
-        net = int(now_v * (1 - STOCK_FEE)) - (h["cost"] or 0)
-        pc = net / h["cost"] * 100 if h["cost"] else 0
-        lines.append(f"Вложено {h['cost']}, сейчас {now_v} · итог после комиссии: <b>{'+' if net >= 0 else ''}{net}</b> ({pc:+.1f}%)")
-    w = _why_txt(s["sym"])
-    if w:
-        lines.append(f"💬 Новость: {w}")
-    return "\n".join(lines)
+def _card(s, period=1):
+    ts = time.time()
+    rows = market.points(s["sym"], ts)
+    hist = market.window(rows, ts, period, 100000) + [s["price"]]
+    change = (s["price"]/hist[0]-1)*100
+    label = ("3 ч", "24 ч", "7 дней")[period]
+    graph = _spark(market.window(rows, ts, period, 15) + [s["price"]])
+    return (f"<b>{esc(s['name'])} · {s['sym']}</b>\n\n"
+            f"<b>{s['price']:.2f} сК</b>   {change:+.2f}% · {label}\n"
+            f"<code>{graph or 'Собираем данные'}</code>\n"
+            f"Мин. {min(hist):.2f}   Макс. {max(hist):.2f}\n\n"
+            f"Комиссия 4–8% · зависит от продаж за день\n"
+            f"Обновлено в {now():%H:%M} · по доступным данным")
 
 
-def _card_kb(sym):
+def _card_kb(sym, username, period=1):
     B = InlineKeyboardButton
     return InlineKeyboardMarkup([
-        [B(f"📥 Купить {n}", callback_data=f"stk:b:{sym}:{n}") for n in (1, 5, 10)],
-        [B("📤 Продать 1", callback_data=f"stk:s:{sym}:1"), B("📤 Продать 5", callback_data=f"stk:s:{sym}:5"),
-         B("📤 Всё", callback_data=f"stk:s:{sym}:0")],
-        [B("🔄 Обновить", callback_data=f"stk:o:{sym}"), B("◀ Все акции", callback_data="stk:m")]])
+        [B(("✓ " if i==period else "")+label, callback_data=f"stk:g:{sym}:{i}")
+         for i,label in enumerate(("3 ч","24 ч","7 дней"))],
+        [B(f"Купить {n}", callback_data=f"stk:b:{sym}:{n}") for n in (1,5,10)],
+        [B("Продать "+str(n or "всё"), callback_data=f"stk:s:{sym}:{n}") for n in (1,5,0)],
+        [B("Моя комиссия", callback_data=f"stk:fee:{sym}")],
+        [B("Обновить", callback_data=f"stk:o:{sym}:{period}"), B("Все акции", callback_data="stk:m")],
+        [B("О компании", callback_data=f"stk:info:{sym}"),
+           B("За неделю", callback_data="stk:week"), B("Достижения", callback_data="stk:awards")]
+    ] + _personal(username, sym))
 
 
 def _next_update():
@@ -357,12 +398,15 @@ async def _market(update, context):
     touch(update.effective_user)
     init_stocks()
     data = await asyncio.to_thread(lambda: overview(_rows()))
-    await _send_photo(update.effective_message, data, _caption(), reply_markup=_list_kb())
+    await _send_photo(update.effective_message, data, _caption(), reply_markup=_list_kb(context.bot.username))
     return True
 
 
 async def on_stock_btn(update, context):
     q = update.callback_query
+    if q.message and q.message.chat.type == "private" and q.data.startswith("stk:refresh:"):
+        await q.answer()
+        return await exchange_private(update, context, q.data.split(":")[-1])
     if not q.message or q.message.chat_id not in ALLOWED:
         return await q.answer()
     me = q.from_user
@@ -384,17 +428,26 @@ async def on_stock_btn(update, context):
 
     if act == "m":
         await q.answer()
-        return await show(_caption(), _list_kb())
+        return await show(_caption(), _list_kb(context.bot.username))
     if act == "p":
+        return await q.answer("Открой «биржа» и нажми «Портфель» в новой карточке.", show_alert=True)
+    if act == "week":
+        market.visit(me.id, "week", "7")
         await q.answer()
-        rows = db.execute("SELECT h.*, s.price, s.name FROM holdings h JOIN stocks s ON s.sym=h.sym WHERE h.user_id=?",
-                          (me.id,)).fetchall()
-        if not rows:
-            return await q.answer("Портфель пуст", show_alert=True)
-        total = sum(int(r["price"] * r["qty"]) for r in rows)
-        txt = "💼 <b>Портфель</b> · " + esc(disp(me)) + "\n" + "\n".join(
-            f"{r['sym']}: {r['qty']} шт. · {int(r['price'] * r['qty'])} {COIN}" for r in rows) + f"\nВсего: {total} {COIN}"
-        return await show(txt, _list_kb())
+        return await show(market.weekly(), InlineKeyboardMarkup([[InlineKeyboardButton("Все акции", callback_data="stk:m")]]))
+    if act == "awards":
+        return await q.answer(market.awards(me.id), show_alert=True)
+    if act == "news":
+        await q.answer()
+        lines = ["<b>Новости компаний</b>"]
+        for n in market.reports():
+            delta = (n["after"]/n["before"]-1)*100
+            lines.append(f"{datetime.fromtimestamp(n['ts'], TZ):%d.%m %H:%M} · <b>{n['sym']}</b>\n"
+                         f"Самое сильное изменение за расчёт · {delta:+.2f}%\n"
+                         f"{n['before']/100:.2f} → {n['after']/100:.2f} сК")
+        if len(lines)==1:
+            lines.append("Ждём первый обзор рынка.")
+        return await show("\n\n".join(lines), InlineKeyboardMarkup([[InlineKeyboardButton("Все акции", callback_data="stk:m")]]))
     if act == "t":
         rows = db.execute("SELECT i.profit, u.name FROM investors i JOIN users u ON u.user_id=i.user_id "
                           "ORDER BY i.profit DESC LIMIT 5").fetchall()
@@ -402,13 +455,37 @@ async def on_stock_btn(update, context):
             return await q.answer("Пока нет закрытых сделок", show_alert=True)
         await q.answer()
         return await show("🏆 <b>Топ инвесторов</b>\n" + "\n".join(
-            f"{i}. {esc(r['name'] or '?')}: {r['profit']:+d}" for i, r in enumerate(rows, 1)), _list_kb())
+            f"{i}. {esc(r['name'] or '?')}: {r['profit']:+d}" for i, r in enumerate(rows, 1)), _list_kb(context.bot.username))
     s = find_stock(p[2]) if len(p) > 2 else None
     if not s:
         return await q.answer("Компания не найдена", show_alert=True)
-    if act == "o":
+    if act == "fee":
+        prior = market.turnover(me.id)
+        h = holding(me.id, s["sym"])
+        lines = [market.FEE_TEXT, f"Сегодня продано на {prior/100:.2f} сК."]
+        if h and h["qty"]:
+            for qty in sorted({1, min(5, h["qty"]), h["qty"]}):
+                net, fee = market.sale(s["price"], qty, STOCK_FEE, prior)
+                lines.append(f"{qty} шт. • сбор {fee} • итог {net}")
+        return await q.answer("\n".join(lines)[:200], show_alert=True)
+    if act == "logo":
+        return await q.answer(market.toggle(me.id, s["sym"]), show_alert=True)
+    if act == "info":
+        sym = s["sym"]
+        market.visit(me.id, "info", sym)
         await q.answer()
-        return await show(_card(me.id, s), _card_kb(s["sym"]))
+        B = InlineKeyboardButton
+        return await show(f"<b>{esc(s['name'])} · {sym}</b>\n\n{esc(market.ABOUT[sym])}\n\n"
+                          "Выбери до трёх логотипов для своего профиля. Нажми повторно, чтобы убрать.",
+                          InlineKeyboardMarkup([[B("Добавить / убрать логотип", callback_data=f"stk:logo:{sym}")],
+                                                [B("К графику", callback_data=f"stk:o:{sym}"),
+                                                 B("Все акции", callback_data="stk:m")]]))
+    if act in ("o","g"):
+        period = int(p[3]) if len(p)==4 and p[3] in ("0","1","2") else 1
+        await q.answer()
+        if act == "g":
+            market.visit(me.id, "period", str(period))
+        return await show(_card(s, period), _card_kb(s["sym"], context.bot.username, period))
     if act in ("b", "s") and len(p) == 4 and p[3].isdigit():
         n = int(p[3])
         if act == "b":
@@ -420,11 +497,11 @@ async def on_stock_btn(update, context):
         else:
             h = holding(me.id, s["sym"])
             ok, res = sell_stock(me.id, s, n or (h["qty"] if h else 1))
-            await q.answer((f"Продано {res[3]} шт.: +{res[0]} {COIN} (итог {res[1]:+d})" if ok else res) + __import__("re").sub("<[^>]+>", "", pop_event()), show_alert=not ok)
+            await q.answer((f"Продано {res[3]} шт.: +{res[0]} {COIN} (комиссия {res[2]}, итог {res[1]:+d})" if ok else res) + __import__("re").sub("<[^>]+>", "", pop_event()), show_alert=not ok)
             if ok:
                 from services.xp import quest_hit
                 await quest_hit(context.bot, me.id, "stock", q.message.chat_id)
-        return await show(_card(me.id, s), _card_kb(s["sym"]))
+        return await show(_card(find_stock(s["sym"])), _card_kb(s["sym"], context.bot.username))
     await q.answer()
 
 
@@ -470,25 +547,9 @@ async def _sell(update, me, name, qty):
 
 async def _portfolio(update, me):
     touch(me)
-    init_stocks()
-    rows = db.execute("SELECT h.*, s.price, s.name FROM holdings h JOIN stocks s ON s.sym=h.sym WHERE h.user_id=?",
-                      (me.id,)).fetchall()
-    if not rows:
-        await reply(update, "Портфель пуст. Купить: «купить акции SVD 5», список: «биржа»")
-        return True
-    total, cost, lines = 0, 0, ["💼 <b>Портфель</b>"]
-    for r in sorted(rows, key=lambda r: -r["price"] * r["qty"]):
-        val = int(r["price"] * r["qty"])
-        total += val
-        cost += r["cost"]
-        diff = val - r["cost"]
-        pct = diff / r["cost"] * 100 if r["cost"] else 0
-        lines.append(f"{'🟢' if diff >= 0 else '🔴'} {r['sym']} {esc(r['name'])}: {r['qty']} шт. · {val} {COIN} "
-                     f"({'+' if diff >= 0 else ''}{diff}, {pct:+.1f}%)")
-    d = total - cost
-    lines.append(f"\nВложено {cost}, сейчас {total}: <b>{'+' if d >= 0 else ''}{d}</b> {COIN} ({(d / cost * 100 if cost else 0):+.1f}%)")
-    lines.append(f"Баланс: {coins_of(me.id)} {COIN}")
-    await reply(update, "\n".join(lines))
+    username = update.get_bot().username
+    await update.effective_message.reply_text("Портфель и история доступны в личке.",
+        reply_markup=InlineKeyboardMarkup(_personal(username)[:1]))
     return True
 
 
@@ -506,20 +567,5 @@ async def _top(update):
 
 
 async def stocks_tick(bot):
-    """Планировщик: раз в 45 минут двигает цены и присылает картинку при сильном скачке."""
     init_stocks()
-    moves = tick_prices()
-    if not moves or QUIET_HOURS[0] <= now().hour < QUIET_HOURS[1]:
-        return
-    s, old, new = max(moves, key=lambda m: abs(m[2] - m[1]) / m[1])
-    if abs(new - old) / old < STOCK_ALERT:
-        return
-    try:
-        data = await asyncio.to_thread(lambda: alert(s["sym"], s["name"], new, old, history(s["sym"])))
-        up = new > old
-        await _send_photo((bot, CHAT_ID), data,
-                          f"{'🚀' if up else '📉'} <b>{s['sym']}</b> {esc(s['name'])}: "
-                          f"{'взлетает' if up else 'падает'} {abs(new - old) / old * 100:.1f}% → {new:.2f}"
-                          + (f"\n💬 Причина: {_why_txt(s['sym'])}" if _why_txt(s['sym']) else ""))
-    except Exception:
-        log.exception("stocks alert")
+    tick_prices()

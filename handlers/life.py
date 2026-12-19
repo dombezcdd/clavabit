@@ -222,6 +222,9 @@ async def handle_life(update, context, low, text):
         return True
     if clean in JOB_WORDS_FIND:
         await life_jobs_find(update, context)
+    elif clean == "допуск":
+        from services.work_access import status
+        await reply(update, status(update.effective_chat.id, update.effective_user.id))
     elif clean in JOB_WORDS_WORK:
         await life_work(update, context)
     elif clean in JOB_WORDS_QUIT:

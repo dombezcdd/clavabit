@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clavabit · Биржа</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#f6f7ff;background:#090a12;font:14px 'Segoe UI',Arial,sans-serif;font-variant-numeric:tabular-nums}body:before{content:'';position:fixed;inset:0;background:radial-gradient(ellipse at 18% 20%,#42298165,transparent 46%),radial-gradient(ellipse at 84% 73%,#17455e59,transparent 44%);z-index:-1}
+header,footer,.row,.between,nav,.logo,.chip,button{display:flex;align-items:center}header,footer,.between{justify-content:space-between}header,main,footer{max-width:1180px;margin:auto}header{padding:24px 0 23px}.brand{font-size:20px;letter-spacing:-.7px;font-weight:650;gap:10px}.brand svg{color:#b4a0ff}.brand span{color:#9698ae;font-weight:400}.chip{padding:7px 12px;border-radius:20px;background:#a78bfa13;color:#cabfff;border:1px solid #b69fff33;font-size:12px;gap:7px}.dot{width:6px;height:6px;background:currentColor;border-radius:50%}main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;align-items:start}
+section{border:1px solid #ffffff20;background:linear-gradient(150deg,#ffffff0c,#ffffff02 65%),#121321be;box-shadow:inset 0 1px #ffffff0a,0 16px 35px #0002;backdrop-filter:blur(20px);padding:21px;border-radius:26px;min-width:0;height:700px;overflow:auto;scrollbar-width:thin;scrollbar-color:#454362 transparent}
+button{color:inherit;font:inherit;cursor:pointer;background:none;border:none;padding:0;gap:6px}button:hover{color:white;background:#ffffff09}button:focus-visible{outline:2px solid #baa1ff}p,h1,h2,h3{margin:0}h1{font-size:25px;letter-spacing:-.7px;font-weight:650}h2{font-size:16px;letter-spacing:-.2px;font-weight:600}h3{font-size:14px;font-weight:600}small,.muted,footer{color:#a6a8bd;font-size:12px}small{display:block;margin-top:3px}.num{font-family:Consolas,monospace;font-size:12px;color:#aca3d5}nav{background:#06071269;border:1px solid #ffffff09;border-radius:12px;padding:4px;gap:3px;margin:17px 0}nav button{flex:1;justify-content:center;height:30px;border-radius:8px;color:#a6a8bc;font-size:12px}nav button.on{background:#37334e;color:#efeaff;box-shadow:inset 0 0 0 1px #c5b6ff22}
+.logo{width:38px;height:38px;background:linear-gradient(140deg,color-mix(in srgb,currentColor 22%,transparent),#ffffff04);border:1px solid color-mix(in srgb,currentColor 25%,transparent);border-radius:13px;justify-content:center;flex:none}.logo svg{width:25px;height:25px}.row{gap:10px}.panel{background:linear-gradient(130deg,#a384ff1c,#80b2fd08);border:1px solid #c8baff24;border-radius:18px;padding:15px}.big{font-size:30px;font-weight:600;letter-spacing:-.9px;line-height:1.28;margin:5px 0}.unit{font-size:15px;color:#b5b5c9;letter-spacing:0}.up{color:#62deb9}.down{color:#ff929d}.violet{color:#bca9ff}.change{font-weight:500;font-size:12px}.stock{display:grid;grid-template-columns:38px 1fr 68px 65px;text-align:left;width:100%;padding:11px 4px;gap:9px;border-bottom:1px solid #ffffff0d}.stock.selected{background:#a295ff12;box-shadow:inset 2px 0 #ad96ff;border-radius:10px}.end{text-align:right}.end b{font-weight:600}.ticker{font-size:11px;letter-spacing:.5px}.list{height:333px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#434057 transparent}.wide{width:100%;justify-content:center;color:#c0aeff;padding:11px 0;font-size:13px;border-radius:10px}.space{margin:21px 0 9px}.mainchart{display:block;width:100%;height:auto}.axis{display:flex;justify-content:space-between;font-size:10px;color:#9e9eb6;margin-top:3px}.line{height:1px;background:#ffffff12;margin:14px 0}.detail{margin-top:19px}.detail .logo{width:48px;height:48px;border-radius:16px}.detail .logo svg{width:33px;height:33px}.chartbox{margin:16px 0 13px}.range{margin:11px 0}.pair{display:flex;justify-content:space-between;margin-top:10px;font-size:13px;gap:10px}.pair span:first-child{color:#b0b1c6}.caption{font-size:12px;color:#b6b6cd;line-height:1.48}.article{margin-top:12px;padding:14px;border:1px solid #ffffff12;background:#ffffff04;border-radius:16px}.article p{font-size:13px;line-height:1.5;margin:8px 0 0;color:#bcbfd1}.article .row{margin-bottom:10px}.article h2{line-height:1.3}.article .logo{width:31px;height:31px;border-radius:10px}.article .logo svg{width:22px;height:22px}.article time{margin-left:auto;font-size:11px;color:#aaaabe}.note{margin-top:15px}.note strong{color:#ddd3ff}footer{padding:17px 2px 24px}#mobile{display:none}.hide{display:none!important}.article summary{cursor:pointer;list-style:none}.article summary::-webkit-details-marker{display:none}.article summary:after{content:'Подробнее  +';font-size:12px;color:#bba9ff;display:block;margin-top:10px}.article[open] summary:after{display:none}.article[open] {background:#9e89fc0b;border-color:#a48bff40}
+@media(max-width:1210px){body{padding:0 12px}main{gap:12px}section{padding:16px}.stock{grid-template-columns:36px 1fr 52px 60px;gap:6px}}
+@media(max-width:970px){main,header,footer,#mobile{max-width:440px;margin:auto}main{display:block}section{display:none;height:auto;min-height:600px}section.active{display:block}#mobile{display:flex;margin-bottom:12px}header{padding:18px 4px}.brand{font-size:18px}.list{height:auto}.stock{grid-template-columns:36px minmax(0,1fr) 19% 62px}footer{display:block;line-height:1.7}.article{margin-top:16px}}
+#company .panel{padding:10px 14px}#company .pair{margin-top:7px}#company .space{margin-top:14px}.pair>span:first-child{color:#b0b1c6}.pair b .up{color:#62deb9}.pair b .down{color:#ff929d}
+@media(min-width:971px){.list:not(.mine){height:320px}.list:not(.mine) .stock{height:64px}.list.mine .stock{height:60px}.list.mine .panel{padding:12px}.list.mine .pair{margin-top:7px}.list.mine+.wide{display:none}.list.mine~.caption{margin-top:12px}.list:not(.mine)+.wide{margin-top:8px}}
+</style>
+<header><div class="brand row"><svg width="29" height="29" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"><path d="M25 8A12 12 0 1 0 25 24M17 16h11"/></svg>Clavabit <span> / Биржа</span></div><div class="chip"><i class="dot"></i><span id="stamp"></span></div></header>
+<nav id="mobile"><button class="on">Биржа</button><button>Компания</button><button>Лента</button></nav>
+<main>
+<section class="active"><div class="between"><h1>Биржа</h1><span class="num">01 / 03</span></div>
+<nav id="marketNav"><button class="on">Все активы</button><button>Мои акции</button></nav>
+<div class="panel"><div class="between"><span class="muted">Стоимость портфеля</span><span class="violet ticker"><span id="positions"></span></span></div>
+<div class="big"><span id="value"></span> <span class="unit">славКоинов</span></div>
+<div class="between"><span class="change up"><span id="gain"></span></span><span class="muted">Вложено <span id="cost"></span></span></div></div>
+<div class="between space"><h2 id="count">Все активы · 13</h2><span class="muted">Цена · 24 ч</span></div>
+<div class="list" id="list"></div>
+<button class="wide" id="toHistory">История сделок ↗</button><p class="caption">Выбери компанию, чтобы посмотреть график.</p></section>
+<section id="company"></section>
+<section><div class="between"><h1 id="feedLabel">Лента</h1><span class="num">03 / 03</span></div><nav id="feedNav"><button class="on">Новости</button><button>История</button><button>Неделя</button></nav>
+<div id="feed"></div></section>
+</main><footer><span>Вымышленные компании · Снимок · обновление в личке</span><span>Clavabit  /  Flow</span></footer>
+<script>
+const data=[
+['SVD','Svidia',0,0,'#86e7bd','M3 9 12 4 21 9 12 14Z M3 14 12 19 21 14 M12 9h.1'],
+['SPL','Sapple',0,0,'#bba1ff','M12 20C3 23 0 5 10 8L12 9 14 8C24 5 21 23 12 20ZM12 6Q12 2 17 2'],
+['SLM','Slamsung',0,0,'#77c3ff','M4 16 9 5M9 19 15 5M15 19 20 8'],
+['SLC','SlavCoin',0,0,'#ffd285','M19 6A9 9 0 1 0 19 18M15 8H10Q6 10 10 12H14Q18 14 14 16H9'],
+['SLB','Slavbrries',0,0,'#ff93cb','M11 6Q12 2 18 3Q17 7 11 6M10 10a4 4 0 1 0 0 5M14 10a4 4 0 1 1 0 5M12 12a4 4 0 1 0 .1 0'],
+['SOZ','SOzon',0,0,'#77ddf3','M3 8 12 3 21 8V17L12 22 3 17ZM3 8 12 13 21 8M12 13V22'],
+['STS','Stesla',0,0,'#ff979a','M14 2 4 14H11L10 22 20 9H13Z'],
+['SYX','Syandex',0,0,'#ffac80','M4 4 12 13 20 4M12 13V21'],
+['SBX','Starbax',0,0,'#a8e8a0','M4 9H17V14Q17 21 10 21T4 14ZM17 10H19A3 3 0 0 1 17 16M8 3V5M13 3V5'],
+['SBN','Sberbarn',0,0,'#80e5ce','M12 3 21 8H3ZM6 12V17M12 12V17M18 12V17M3 21H21'],
+['SDG','DogeSlav',0,0,'#ffd491','M5 10 4 3 10 7H14L20 3 19 10Q23 19 12 21Q1 19 5 10M9 12H9.2M15 12H15.2M11 16H13'],
+['SPP','PepeSlav',0,0,'#a5e689','M4 11Q2 3 9 5L12 7 15 5Q22 3 20 11Q25 21 12 20Q-1 21 4 11M7 9h.2M17 9h.2M7 15Q12 18 17 15'],
+['SGM','SigmaCoin',0,0,'#c7abff','M19 4H5L13 12 5 20H19']];
+const $=id=>document.getElementById(id), num=x=>x.toFixed(2).replace('.',','), signed=x=>(x>0?'+':'')+String(x).replace('.',','), tint=x=>x>=0?'up':'down';
+function logo(i){let a=data[i];return '<span class="logo" style="color:'+a[4]+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="'+a[5]+'"/></svg></span>'}
+let sel=0,mine=false,period=1;
+function page(n){document.querySelectorAll('section').forEach((el,i)=>el.classList.toggle('active',i===n));mark('mobile',n);if(innerWidth<=970)window.scrollTo(0,0)}
+function mark(id,n){[...$(id).children].forEach((el,i)=>el.classList.toggle('on',i===n))}
+function bind(id,fn){[...$(id).children].forEach((el,i)=>el.onclick=()=>fn(i))}
+const news=[],deals=[],curves=[];
+let rate=4,prior=0;
+const stamp=t=>new Date((t+7*3600)*1000).toISOString().slice(5,16).replace(/(\d+)-(\d+)T/,'$2.$1 ');
+const cents=a=>Math.round(a[2]*100)*(a[6]||0);
+function due(x){
+ return Math.floor((Math.min(x,1000)*rate+Math.min(Math.max(0,x-1000),2000)*6+Math.max(0,x-3000)*8)/100);
+}
+function quote(amount){
+ const before=Math.floor(prior/100),after=Math.floor((prior+amount)/100);
+ return [after-before,due(after)-due(before)];
+}
+function decode(){
+ const hash=location.hash.match(/[#&]s=([A-Za-z0-9_-]+)/);
+ if(!hash||hash[1].length>1900)throw Error();
+ const v=new DataView(Uint8Array.from(atob(hash[1].replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0)).buffer);
+ let k=0;
+ const byte=()=>v.getUint8(k++),u=()=>{k+=4;return v.getUint32(k-4)},int=()=>{k+=4;return v.getInt32(k-4)};
+ if(byte()!=2)throw Error();
+ $('stamp').textContent=stamp(u());rate=byte();
+ const target=byte(),nc=byte(),dc=byte();prior=u();
+ for(let a of data){
+    if(String.fromCharCode(byte(),byte(),byte())!==a[0])throw Error();
+    a[2]=u()/100;a[6]=byte();a[7]=u();
+    const parts=Array.from({length:3},()=>[...Array.from({length:byte()},()=> (byte()*65536+byte()*256+byte())/100),a[2]]);
+    curves.push(parts);
+    a[3]=+((a[2]/parts[1][0]-1)*100).toFixed(2);
+ }
+ for(let j=0;j<nc;j++){
+    const t=stamp(u()),i=byte(),x=u()/100,y=u()/100;
+    news.push([i,t,data[i][1]+' · '+signed(+((y/x-1)*100).toFixed(2))+'%', 'Самое сильное изменение за расчёт. '+num(x)+' → '+num(y)+' сК.', 'С публикации '+signed(+((data[i][2]/y-1)*100).toFixed(2))+'%']);
+ }
+ for(let j=0;j<dc;j++){
+    const t=stamp(u()),i=byte(),q=v.getInt8(k++),x=u()/100,amount=u(),fee=u(),profit=int();
+    deals.push([i,t,q<0?'Продажа':'Покупка',Math.abs(q),x,q<0?amount-profit:0,amount,fee]);
+ }
+ if(k!==v.byteLength)throw Error();
+ return target;
+}
+function series(i,p){return curves[i][p]}
+function boot(){
+ const target=decode();
+ if(target<data.length)sel=target;
+ const count=data.filter(a=>a[6]).length, sum=f=>data.reduce((s,a)=>s+f(a),0),[value,fees]=quote(sum(cents)),cost=sum(a=>a[7]),net=value-fees;
+ $('positions').textContent='Позиций · '+count;
+ $('value').textContent=value;$('cost').textContent=cost;
+ $('gain').textContent=signed(value-cost)+' до комиссии';$('gain').parentNode.className='change '+tint(value-cost);
+function chart(i,p,small=false){let vals=series(i,p),lo=Math.min(...vals),hi=Math.max(...vals),w=small?68:320,h=small?30:148,pad=small?3:10,c=vals.at(-1)>=vals[0]?'#62deb9':'#ff929d',id=small?'s'+i:'big',pts=vals.map((v,k)=>[pad+(w-2*pad)*k/Math.max(1,vals.length-1),pad+(h-2*pad)*(hi-v)/(hi-lo||1)]),d='M'+pts.map(pt=>pt.join(',')).join(' L');
+if(vals.length<2)return '<small>Нет данных</small>';return '<svg class="mainchart" viewBox="0 0 '+w+' '+h+'"><defs><linearGradient id="'+id+'" x2="0" y2="1"><stop stop-color="'+c+'" stop-opacity=".25"/><stop offset="1" stop-color="'+c+'" stop-opacity="0"/></linearGradient></defs>'+(!small?[12,52,92,132].map(y=>'<path d="M0 '+y+'h320" stroke="#fff" stroke-opacity=".09" stroke-dasharray="3 5"/>').join(''):'')+'<path d="'+d+' L'+(w-pad)+','+h+' H'+pad+' Z" fill="url(#'+id+')"/><path d="'+d+'" stroke="'+c+'" stroke-width="'+(small?1.5:2.5)+'" stroke-linejoin="round" fill="none"/>'+(!small?'<circle cx="310" cy="'+pts.at(-1)[1]+'" r="7" fill="'+c+'" fill-opacity=".2"/><circle cx="310" cy="'+pts.at(-1)[1]+'" r="3" fill="'+c+'"/>':'')+'</svg>'}
+function list(){ $('list').classList.toggle('mine',mine);
+$('count').textContent=mine?'Мои акции · '+count:'Все активы · 13 ↓';mark('marketNav',+mine);
+$('list').innerHTML=data.map((a,i)=>mine&&!a[6]?'':'<button data-index="'+i+'" class="stock '+(i===sel?'selected':'')+'">'+logo(i)+'<div><h3>'+a[1]+'</h3><small class="ticker">'+a[0]+(mine?' · '+a[6]+' шт.':'')+'</small></div>'+chart(i,1,true)+'<div class="end"><b>'+num(a[2])+'</b><small class="'+tint(a[3])+'">'+signed(a[3])+'%</small></div></button>').join('')+(mine?'<div class="panel note"><h2>Если продать всё</h2>'+pair('Комиссия',fees)+pair('К зачислению',net)+pair('Итог после комиссии',signed(net-cost))+'</div>':'');
+$('list').querySelectorAll('button').forEach(el=>el.onclick=()=>choose(+el.dataset.index))}
+function choose(i){sel=i;period=1;list();company();page(1)}
+function pair(x,y){return '<div class="pair"><span>'+x+'</span><b>'+y+'</b></div>'}
+function company(){let a=data[sel],v=series(sel,period),r=(a[2]/v[0]-1)*100,qty=a[6]||0,[gross,fee]=quote(cents(a)),net=gross-fee,profit=net-(a[7]||0);
+$('company').innerHTML='<div class="between"><h1>Компания</h1><span class="num">02 / 03</span></div><div class="row detail">'+logo(sel)+'<div><h2>'+a[1]+'</h2><small>'+a[0]+' · '+(sel>=10?'Игровой токен':'Игровая акция')+'</small></div></div><div class="between detail"><div class="big">'+num(a[2])+' <span class="unit">сК</span></div><b class="'+tint(r)+'">'+signed(+r.toFixed(2))+'%</b></div><div class="chartbox">'+chart(sel,period)+'<div class="axis">'+['По доступным точкам','Сейчас'].map(x=>'<span>'+x+'</span>').join('')+'</div></div><nav id="range" class="range"><button>3 часа</button><button>24 часа</button><button>7 дней</button></nav><div class="between caption"><span>Мин. '+num(Math.min(...v))+'</span><span>Макс. '+num(Math.max(...v))+'</span></div><div class="space between"><h2>Моя позиция</h2><span class="muted">'+qty+' шт.</span></div><div class="panel">'+(qty?pair('Вложено',a[7]+' сК')+pair('Текущая стоимость',gross+' сК')+pair('Комиссия при продаже',fee+' сК')+'<div class="line"></div>'+pair('К зачислению',net+' сК')+pair('Результат','<span class="'+tint(profit)+'">'+signed(profit)+' сК</span>'):'<p class="caption">В портфеле нет '+a[0]+'. После первой покупки здесь появятся стоимость и итог с учётом комиссии.</p>')+'</div>';
+$('company').insertAdjacentHTML('beforeend','<details class="article"><summary><h2>Комиссия · 4–8%</h2></summary><p>Продано сегодня на '+num(prior/100)+' сК по всем компаниям.</p><p>Первые 1 000 сК облагаются по 4%, следующие 2 000 по 6%, остаток по 8%. Новый расчёт с полуночи по времени чата. Дробные части суммы учитываются до конца дня.</p></details>');
+const about={"SVD":"Микрочипы · Svidia проектирует процессоры для графики и серверов. Новые чипы сначала проходят испытания на перегрев.","SPL":"Электроника · Sapple выпускает телефоны и наушники. Студия компании разрабатывает собственную систему для устройств.","SLM":"Дисплеи · Slamsung производит экраны для телефонов и телевизоров. В лаборатории панели проверяют на яркость и износ.","SLC":"Игровой токен · SlavCoin представляет цифровые сервисы города Clavabit.","SLB":"Торговля · Slavbrries объединяет магазины и пункты выдачи. Заказы сортируют на городских складах.","SOZ":"Доставка · SOzon развозит посылки между районами. Система собирает близкие адреса в один маршрут.","STS":"Транспорт · Stesla выпускает электромобили и строит станции быстрой зарядки.","SYX":"Технологии · Syandex развивает поиск и городские карты. Команда обновляет маршруты по данным о пробках.","SBX":"Кофейни · Starbax обжаривает зёрна и открывает небольшие кафе рядом с офисами.","SBN":"Банковские сервисы · Sberbarn создаёт приложения для учёта расходов и переводов в игровом городе.","SDG":"Игровой токен · DogeSlav посвящён сообществу любителей собак. Его символом стал городской пёс.","SPP":"Игровой токен · PepeSlav появился в клубе авторов мемов. Его знак придумали для серии стикеров.","SGM":"Игровой токен · SigmaCoin представляет клуб любителей головоломок. На логотипе греческая буква сигма."};
+$('company').insertAdjacentHTML('beforeend','<details class="article"><summary><h2>О компании</h2></summary><p>'+about[a[0]]+'</p><p>Чтобы выбрать логотип для профиля, открой «О компании» в чате.</p></details>');
+mark('range',period);bind('range',p=>{period=p;company()})}
+function weekly(){
+ const rows=data.flatMap((a,i)=>{
+   const v=series(i,2);
+   return v.length>1 ? [[i,(a[2]/v[0]-1)*100]] : [];
+ }).sort((a,b)=>b[1]-a[1]);
+ const up=rows.filter(x=>x[1]>0).length,down=rows.filter(x=>x[1]<0).length;
+ $('feedLabel').textContent='За 7 дней';
+ $('feed').innerHTML='<p class="caption">По доступным данным · выросли '+up+' · снизились '+down+' · без изменений '+(rows.length-up-down)+'</p>'+
+   rows.map(([i,x])=>'<button class="wide between" data-news="'+i+'">'+logo(i)+' '+data[i][1]+' <b class="'+tint(x)+'">'+signed(+x.toFixed(2))+'%</b></button>').join('');
+ $('feed').querySelectorAll('button').forEach(b=>b.onclick=()=>{choose(+b.dataset.news);period=2;company()});
+}
+function feed(n){mark('feedNav',n);if(n===2)return weekly();$('feedLabel').textContent=n?'Сделки':'Лента';$('feed').innerHTML=n?deals.map(([i,t,kind,q,x,c,amount,fee])=>{let gross=c?amount+fee:amount;return '<details class="article" '+(c?'open':'')+'><summary><div class="row">'+logo(i)+'<h3>'+kind+' · '+data[i][0]+'</h3><time>'+t+'</time></div><div class="between"><span class="muted">'+q+' шт. × '+num(x)+'</span><b class="'+(c?'up':'')+'">'+signed(c?gross-fee:-gross)+' сК</b></div></summary>'+pair('Комиссия',fee+' сК')+(c?pair('Вложено',c+' сК')+pair('Результат','<span class="'+tint(gross-fee-c)+'">'+signed(gross-fee-c)+' сК</span>'):'')+'</details>'}).join('')+'<p class="caption note">'+(deals.length?'Последние сделки в игровых монетах.':'Пока нет сделок.')+' Нажми на сделку для подробностей.</p>':news.map(([i,t,title,body,more],j)=>'<details class="article" '+(!j?'open':'')+'><summary><div class="row">'+logo(i)+'<b class="ticker">'+data[i][0]+'</b><time>'+t+'</time></div><h2>'+title+'</h2></summary><p>'+body+'</p><p><span class="violet">'+more+'</span></p><button class="wide" data-news="'+i+'">Открыть '+data[i][1]+' ↗</button></details>').join('')+'<p class="caption note">'+(news.length?'Обзор рынка · время чата UTC+7':'Ждём первый обзор рынка.')+'</p>';
+$('feed').querySelectorAll('button').forEach(b=>b.onclick=()=>choose(+b.dataset.news))}
+bind('mobile',page);bind('marketNav',n=>{mine=!!n;if(mine&&!data[sel][6]){sel=0;company()}list();$('list').scrollTop=0});bind('feedNav',feed);$('toHistory').onclick=()=>{feed(1);page(2)};list();company();feed(0);
+if(target===254){feed(1);page(2)}else if(target<data.length){page(1)}
+}
+try{boot()}catch(e){document.body.textContent='Открой свежую карточку биржи в личке с ботом.'}
+</script></html>

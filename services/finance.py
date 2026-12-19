@@ -3,6 +3,7 @@
 
 import math
 import random
+from services import market_view as market
 import time
 
 from core.utils import today, urow
@@ -45,7 +46,7 @@ STOCKS = [   # (тикер, название, базовая цена, вола�
     ("SYX", "Syandex", 110, 0.040, 0.6, ("сяндекс", "яндекс")),
     ("SBX", "Starbax", 95, 0.040, 0.5, ("старбакс", "старбакс кофе")),
     ("SBN", "Sberbarn", 60, 0.030, 0.4, ("сбербарн", "сбер")),
-    # мемкоины: дешёвые и очень нервные (движение за тик до ±25%)
+    # мемкоины: дешёвые и очень нервные (движение за тик до ±1,8%)
     ("SDG", "DogeSlav", 6, 0.140, 2.0, ("догслав", "доге", "дог")),
     ("SPP", "PepeSlav", 3, 0.150, 2.2, ("пепеслав", "пепе", "лягушка")),
     ("SGM", "SigmaCoin", 12, 0.130, 1.8, ("сигмакоин", "сигма")),
@@ -64,6 +65,7 @@ HIST_KEEP = 48
 
 
 def init_stocks():
+    market.setup()
     keep = {x[0] for x in STOCKS}
     for old in db.execute("SELECT * FROM stocks").fetchall():        # убрали компанию из списка: возвращаем стоимость акций
         if old["sym"] not in keep:
@@ -114,7 +116,7 @@ def _activity_bias():
 
 
 def tick_prices(force=False):
-    """Раз в 30 минут двигает цены. Возвращает список (акция, старая цена, новая цена)."""
+    """Раз в 45 минут двигает цены. Возвращает список (акция, старая цена, новая цена)."""
     last = float(state_get("stk_tick") or 0)
     if not force and time.time() - last < STOCK_TICK_SEC:
         return []
@@ -122,19 +124,20 @@ def tick_prices(force=False):
     act = _activity_bias()
     out = []
     for s in db.execute("SELECT * FROM stocks").fetchall():
-        ch = random.gauss(0, s["vol"]) + 0.04 * (s["base"] - s["price"]) / s["base"] + act * 0.02 * s["sens"]
-        lim = 0.25 if is_meme(s["vol"]) else 0.12
+        # No random windfalls. Demand is bounded and settles once per interval.
+        pressure = market.demand(s["sym"], time.time())
+        cycle = math.sin(time.time()/17000 + sum(map(ord, s["sym"])))
+        ch = (0.045 * (s["base"] - s["price"]) / s["base"] + act * 0.002 * s["sens"]
+              + 0.005 * pressure + cycle * s["vol"] * 0.055)
+        lim = 0.018 if is_meme(s["vol"]) else 0.009
         ch = max(-lim, min(lim, ch))
         lo, hi = (0.2, 5) if is_meme(s["vol"]) else (0.4, 3)
         new = round(min(s["base"] * hi, max(s["base"] * lo, s["price"] * (1 + ch))), 2)
         db.execute("UPDATE stocks SET prev=?, price=?, updated=? WHERE sym=?", (s["price"], new, time.time(), s["sym"]))
         db.execute("INSERT INTO stock_hist(sym,ts,price) VALUES(?,?,?)", (s["sym"], time.time(), new))
-        db.execute("DELETE FROM stock_hist WHERE sym=? AND ts NOT IN "
-                   "(SELECT ts FROM stock_hist WHERE sym=? ORDER BY ts DESC LIMIT ?)", (s["sym"], s["sym"], HIST_KEEP))
+        db.execute("DELETE FROM stock_hist WHERE sym=? AND ts<?", (s["sym"], time.time()-604800))
         out.append((s, s["price"], new))
-        if abs(new / s["price"] - 1) >= 0.02:
-            from services.stock_news import remember
-            remember(s["sym"], new > s["price"])
+    market.report(out)
     db.commit()
     return out
 
@@ -182,43 +185,13 @@ def admin_reset(target):
     return out
 
 
-PUMP_P, CRASH_P = 0.09, 0.15      # шанс взлёта и обвала после любой сделки (обвал вероятнее)
-_EVT = [""]
-
-
 def pop_event():
-    t, _EVT[0] = _EVT[0], ""
-    return ("\n" + t) if t else ""
-
-
-def trade_impact(s, qty, side):
-    """Сделка двигает цену: небольшой сдвиг в сторону сделки, иногда взлёт или обвал. Цена сразу становится настоящей."""
-    old = float(s["price"])
-    r = random.random()
-    drift = min(0.03, 0.002 * qty) * (1 if side == "buy" else -1)
-    txt = ""
-    if r < CRASH_P:
-        ch = -random.uniform(0.04, 0.10)
-        txt = random.choice(("💥 Обвал! Инвесторы запаниковали", "📉 Пузырь лопнул, акции летят вниз", "🩸 Массовая распродажа"))
-    elif r < CRASH_P + PUMP_P:
-        ch = random.uniform(0.03, 0.08)
-        txt = random.choice(("🚀 Взлёт! Все скупают", "📈 Хайп вокруг компании", "🔥 Акции пошли вверх"))
-    else:
-        ch = drift
-    new = round(max(s["base"] * 0.4, min(s["base"] * 3, old * (1 + ch))), 2)
-    db.execute("UPDATE stocks SET prev=?, price=?, updated=? WHERE sym=?", (old, new, time.time(), s["sym"]))
-    db.execute("INSERT INTO stock_hist(sym,ts,price) VALUES(?,?,?)", (s["sym"], time.time(), new))
-    db.commit()
-    if txt:
-        from services.stock_news import remember
-        why = remember(s["sym"], new > old)
-        _EVT[0] = (f"{txt}: <b>{s['sym']}</b> {old:.2f} → {new:.2f} ({(new / old - 1) * 100:+.1f}%)\n"
-                   f"💬 Причина: {why}")
+    return ""
 
 
 def buy_stock(uid, s, qty):
     """-> (ok, текст ошибки или стоимость)"""
-    cost = math.ceil(s["price"] * qty)
+    cost = (round(s["price"] * 100) * qty + 99) // 100
     row = urow(uid)
     h = holding(uid, s["sym"])
     have = h["qty"] if h else 0
@@ -230,13 +203,13 @@ def buy_stock(uid, s, qty):
         return False, f"Лимит вложений в сутки: {STOCK_DAY_LIMIT} (сегодня уже {spent_today(uid)})"
     if (row["coins"] or 0) < cost:
         return False, f"Не хватает: нужно {cost}, у тебя {row['coins'] or 0}"
-    db.execute("UPDATE users SET coins=coins-? WHERE user_id=?", (cost, uid))
-    db.execute("INSERT INTO holdings(user_id,sym,qty,cost) VALUES(?,?,?,?) "
-               "ON CONFLICT(user_id,sym) DO UPDATE SET qty=qty+?, cost=cost+?", (uid, s["sym"], qty, cost, qty, cost))
-    db.execute("INSERT INTO stock_day(user_id,day,spent) VALUES(?,?,?) "
-               "ON CONFLICT(user_id,day) DO UPDATE SET spent=spent+?", (uid, today(), cost, cost))
-    db.commit()
-    trade_impact(s, qty, "buy")
+    with db:
+        db.execute("UPDATE users SET coins=coins-? WHERE user_id=?", (cost, uid))
+        db.execute("INSERT INTO holdings(user_id,sym,qty,cost) VALUES(?,?,?,?) "
+                   "ON CONFLICT(user_id,sym) DO UPDATE SET qty=qty+?, cost=cost+?", (uid, s["sym"], qty, cost, qty, cost))
+        db.execute("INSERT INTO stock_day(user_id,day,spent) VALUES(?,?,?) "
+                   "ON CONFLICT(user_id,day) DO UPDATE SET spent=spent+?", (uid, today(), cost, cost))
+        market.record(uid, s, qty, cost)
     return True, cost
 
 
@@ -246,25 +219,25 @@ def sell_stock(uid, s, qty):
     if not h or h["qty"] < 1:
         return False, "У тебя нет акций этой компании"
     qty = min(qty, h["qty"])
-    gross = int(s["price"] * qty)
-    fee = int(gross * STOCK_FEE)
-    net = gross - fee
+    if qty < 1:
+        return False, "Количество должно быть больше нуля"
     part_cost = h["cost"] * qty // h["qty"]
-    profit = net - part_cost
-    db.execute("UPDATE users SET coins=coins+? WHERE user_id=?", (net, uid))
-    if qty == h["qty"]:
-        db.execute("DELETE FROM holdings WHERE user_id=? AND sym=?", (uid, s["sym"]))
-    else:
-        db.execute("UPDATE holdings SET qty=qty-?, cost=cost-? WHERE user_id=? AND sym=?", (qty, part_cost, uid, s["sym"]))
-    db.execute("INSERT INTO investors(user_id,profit) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET profit=profit+?",
-               (uid, profit, profit))
-    db.commit()
-    trade_impact(s, qty, "sell")
+    with db:
+        net, fee = market.settle(uid, s["price"], qty, STOCK_FEE)
+        profit = net - part_cost
+        db.execute("UPDATE users SET coins=coins+? WHERE user_id=?", (net, uid))
+        if qty == h["qty"]:
+            db.execute("DELETE FROM holdings WHERE user_id=? AND sym=?", (uid, s["sym"]))
+        else:
+            db.execute("UPDATE holdings SET qty=qty-?, cost=cost-? WHERE user_id=? AND sym=?", (qty, part_cost, uid, s["sym"]))
+        db.execute("INSERT INTO investors(user_id,profit) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET profit=profit+?",
+                   (uid, profit, profit))
+        market.record(uid, s, -qty, net, fee, profit)
     return True, (net, profit, fee, qty)
 
 
 _last_micro = [0.0]
-MICRO_MAX = 0.06          # живая цена не уходит дальше ±6% от цены последнего тика
+
 
 
 def micro_tick(min_gap=4.0):
@@ -276,9 +249,8 @@ def micro_tick(min_gap=4.0):
     for s in db.execute("SELECT * FROM stocks").fetchall():
         h = db.execute("SELECT price FROM stock_hist WHERE sym=? ORDER BY ts DESC LIMIT 1", (s["sym"],)).fetchone()
         anchor = h["price"] if h else s["base"]
-        step = random.gauss(0, s["vol"] * 0.06) + 0.05 * (anchor - s["price"]) / anchor
-        new = s["price"] * (1 + max(-0.01, min(0.01, step)))
-        new = round(min(anchor * (1 + MICRO_MAX), max(anchor * (1 - MICRO_MAX), new)), 2)
+        phase = sum(map(ord, s["sym"]))
+        new = round(anchor * (1 + 0.001 * math.sin(now_ / 45 + phase)), 2)
         db.execute("UPDATE stocks SET price=?, updated=? WHERE sym=?", (new, now_, s["sym"]))
     db.commit()
     return True

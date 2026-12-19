@@ -7,6 +7,7 @@ from datetime import datetime
 
 from config import TZ, SPAM_SEC
 from database.db import db
+from services import work_access
 
 PERIOD = 48 * 3600
 REPORT = 6 * 3600
@@ -28,6 +29,7 @@ def setup():
     CREATE TABLE IF NOT EXISTS quote_votes(
         chat INTEGER, day TEXT, uid INTEGER, mid INTEGER, PRIMARY KEY(chat,day,uid));
     """)
+    work_access.setup()
 
 
 def prize(n):
@@ -67,6 +69,7 @@ def record(chat, uid, mid, text, ts):
         return
     digest = hashlib.blake2s(key.encode(), digest_size=16).digest()
     with db:
+        work_access.record(chat, uid, mid, digest, ts)
         db.execute("INSERT OR IGNORE INTO activity_messages(chat,uid,mid,mark,ts) "
                    "SELECT ?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM activity_messages "
                    "WHERE chat=? AND uid=? AND ts>?)", (chat, uid, mid, digest, ts, chat, uid, ts - SPAM_SEC))

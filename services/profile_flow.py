@@ -73,6 +73,9 @@ async def card(bot, uid, draft=None, *, frame=None):
     except Exception:
         avatar = None
     info = data(uid)
+    from services.market_view import logos
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='exchange_explore'").fetchone():
+        info["logos"] = logos(uid)
     info["frame"] = styles.selected(uid)["frame"] if frame is None else frame
     color, photo = draft if draft is not None else background(uid)
     async with _render_slot:
