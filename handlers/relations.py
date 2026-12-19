@@ -10,6 +10,8 @@ from types import SimpleNamespace
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
+from telegram.error import BadRequest
+from services.pair_history import FILTERS, page as history_page
 from config import CHAT_ID, HTML, ALLOWED
 from core.helpers import reply, target_user
 from core.logger import log
@@ -97,7 +99,7 @@ def pair_kb(uid, pid):
         [B("✨ Действия", callback_data=f"rel:open:{pid}:{uid}")],
         [B("💰 Купить искры", callback_data=f"rel:menu:buy:{uid}"), B("🏠 Дом", callback_data=f"rel:menu:house:{uid}")],
         [B("🐾 Питомцы", callback_data=f"rel:menu:pets:{uid}"), B("👶 Дети", callback_data=f"rel:menu:kids:{uid}")],
-        [B("📊 История", callback_data=f"rel:menu:hist:{uid}")]])
+        [B("📊 История", callback_data=f"rel:history:{pid}:{uid}")]])
 
 
 @themed("love")
@@ -271,17 +273,29 @@ async def rel_kid_rename(update, context, new):
     await reply(update, f"✏️ Теперь младшего зовут <b>{esc(new)}</b>")
 
 
-def hist_text(pid):
-    rows = db.execute("SELECT * FROM spark_log WHERE pair_id=? ORDER BY id DESC LIMIT 10", (pid,)).fetchall()
-    row = pair_by_id(pid)
-    if not rows:
-        return "История пока пуста."
-    lines = [f"📊 <b>История искр</b>\n🔥 Текущий баланс: {row['love']}\n"]
-    for r in rows:
-        mark = "📈" if r["delta"] >= 0 else "📉"
-        who = f" • {esc(r['who'])}" if r["who"] else ""
-        lines.append(f"{mark} {r['delta']:+d} | {esc(r['reason'])}{who}\n   {fmt_when(r['ts'])} | баланс {r['bal']}")
-    return "\n".join(lines)
+async def _show_history(update, row, uid, mode="all", cursor=0, edit=False):
+    text, newer, older = history_page(row, mode, cursor)
+    pid = row["id"]
+
+    def button(label, key, anchor=0):
+        return InlineKeyboardButton(label, callback_data=f"rel:log:{pid}:{key}:{anchor}:{uid}")
+
+    filters = [button(("✓ " if key == mode else "") + label, key)
+               for key, label in FILTERS.items()]
+    nav = [button("Обновить", mode)]
+    if newer:
+        nav.insert(0, button("‹ Новее", mode, newer))
+    if older:
+        nav.append(button("Старее ›", mode, older))
+    back = InlineKeyboardButton("К действиям", callback_data=f"rel:open:{pid}:{uid}")
+    kb = InlineKeyboardMarkup([filters, nav, [back]])
+    if not edit:
+        return await reply(update, text, reply_markup=kb)
+    try:
+        return await update.callback_query.edit_message_text(text, parse_mode=HTML, reply_markup=kb)
+    except BadRequest as exc:
+        if "message is not modified" not in str(exc).lower():
+            raise
 
 
 def top_text(cat):
@@ -313,6 +327,16 @@ def top_kb(uid):
 @themed("love")
 async def handle_relation(update, context, low):
     clean = re.sub(r"[!.?,]+$", "", low).strip()
+    if clean in ("история искр", "отн история"):
+        uid = update.effective_user.id
+        if update.effective_chat.id not in ALLOWED:
+            return False
+        row = pair_of(uid)
+        if row:
+            await _show_history(update, row, uid)
+        else:
+            await reply(update, "История искр появится, когда у тебя будет пара.")
+        return True
     if clean in ("отн", "отн действия", "действия пары"):
         uid = update.effective_user.id
         row = pair_of(uid)
@@ -459,13 +483,20 @@ async def on_rel_btn(update, context):
     row = pair_of(uid)
     if not row:
         return await q.answer("У тебя нет пары", show_alert=True)
+    if kind == "log":
+        if (chat not in ALLOWED or len(p) != 6 or p[2] != str(row["id"])
+                or p[3] not in FILTERS or not re.fullmatch(r"-?[0-9]{1,19}", p[4])
+                or abs(int(p[4])) >= 2**63):
+            return await q.answer("Открой историю заново через «отн».", show_alert=True)
+        await q.answer()
+        return await _show_history(update, row, uid, p[3], int(p[4]), edit=True)
     if kind in ("open", "table", "profile", "history"):
         if (chat not in ALLOWED or len(p) != (5 if kind=="table" else 4)
                 or p[2] != str(row["id"])):
             return await q.answer("Открой актуальную карточку командой «отн».", show_alert=True)
         await q.answer()
         if kind == "history":
-            return await send_with_pic(bot, chat, hist_text(row["id"]), [], reply_to=mid)
+            return await _show_history(update, row, uid)
         if kind == "profile":
             return await reply(update, pair_profile_text(row, uid), reply_markup=pair_kb(uid, row["id"]))
         return await _action_card(update, row, uid, kind=="open" or p[3]=="1", kind=="table")
@@ -485,7 +516,7 @@ async def on_rel_btn(update, context):
         if what == "kids":
             return await rel_kids_list(shim, context)
         if what == "hist":
-            return await send_with_pic(bot, chat, hist_text(row["id"]), [], reply_to=mid)
+            return await _show_history(update, row, uid)
         return
     if kind == "buy2":
         c = int(p[2])
