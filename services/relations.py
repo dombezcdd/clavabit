@@ -231,6 +231,7 @@ def delete_pair(pid):
                    (row["a"], row["b"], row["a"], row["b"]))
         db.execute("DELETE FROM proposals WHERE from_id IN (?,?) OR to_id IN (?,?)",
                    (row["a"], row["b"], row["a"], row["b"]))
+    db.execute("DELETE FROM pair_rp_counts WHERE pair_id=?", (pid,))
     db.execute("DELETE FROM pairs WHERE id=?", (pid,))
     db.execute("DELETE FROM kids WHERE pair_id=?", (pid,))
     db.commit()

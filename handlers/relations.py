@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Отношения: предложение, ответы, дети, обиды, кнопки и ежедневное содержание."""
 
+import asyncio
 import random
 import re
 import time
@@ -9,7 +10,7 @@ from types import SimpleNamespace
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
-from config import CHAT_ID, HTML
+from config import CHAT_ID, HTML, ALLOWED
 from core.helpers import reply, target_user
 from core.logger import log
 from core.utils import disp, esc, fmt_when, link, today, touch, urow
@@ -47,9 +48,53 @@ def pair_profile_text(row, uid):
     return "\n".join(lines)
 
 
-def pair_kb(uid):
+_table_slots = asyncio.Semaphore(2)
+
+
+async def _action_card(update, row, uid, expanded=True, edit=False):
+    from telegram import InputMediaPhoto
+    from telegram.error import BadRequest
+    from services.pair_actions import counts
+    from services.pair_table import table
+    pid = row["id"]
+    members = [uid, partner_of(row, uid)]
+    people = [urow(i) for i in members]
+    homes = [HOUSES[p["house"]][0] for p in people if p and p["house"] in HOUSES]
+    names = "  +  ".join(" ".join(uname(i).split())[:20] for i in members)
+    args = (names, fmt_dur(time.time()-row["since"]), homes[0] if homes else "Пока нет",
+            str(row["love"]), counts(pid), expanded)
+    B = InlineKeyboardButton
+    buttons = [[B("Свернуть" if expanded else "✨ Действия",
+                  callback_data=f"rel:table:{pid}:{int(not expanded)}:{uid}"),
+                B("Обновить", callback_data=f"rel:table:{pid}:{int(expanded)}:{uid}")],
+               [B("Меню пары", callback_data=f"rel:profile:{pid}:{uid}"),
+                B("История искр", callback_data=f"rel:history:{pid}:{uid}")]]
+    kb = InlineKeyboardMarkup(buttons)
+    try:
+        async with _table_slots:
+            photo = await asyncio.to_thread(table, *args)
+    except Exception:
+        log.exception("Карточка действий")
+        return await reply(update, "<b>Действия пары</b>\n\n" +
+                           "\n".join(f"{key} · {value}" for key,value in args[4].items()), reply_markup=pair_kb(uid, pid))
+    current = pair_of(uid)
+    if not current or current["id"] != pid:
+        return
+    if edit:
+        try:
+            return await update.callback_query.edit_message_media(
+                media=InputMediaPhoto(photo), reply_markup=kb)
+        except BadRequest as exc:
+            if "not modified" not in str(exc).lower():
+                raise
+            return
+    return await update.effective_message.reply_photo(photo, reply_markup=kb)
+
+
+def pair_kb(uid, pid):
     B = InlineKeyboardButton
     return InlineKeyboardMarkup([
+        [B("✨ Действия", callback_data=f"rel:open:{pid}:{uid}")],
         [B("💰 Купить искры", callback_data=f"rel:menu:buy:{uid}"), B("🏠 Дом", callback_data=f"rel:menu:house:{uid}")],
         [B("🐾 Питомцы", callback_data=f"rel:menu:pets:{uid}"), B("👶 Дети", callback_data=f"rel:menu:kids:{uid}")],
         [B("📊 История", callback_data=f"rel:menu:hist:{uid}")]])
@@ -268,6 +313,13 @@ def top_kb(uid):
 @themed("love")
 async def handle_relation(update, context, low):
     clean = re.sub(r"[!.?,]+$", "", low).strip()
+    if clean in ("отн", "отн действия", "действия пары"):
+        uid = update.effective_user.id
+        row = pair_of(uid)
+        if row:
+            await _action_card(update, row, uid)
+            return True
+        clean = "моя пара"
     if not (clean in PROPOSE or clean in ACCEPT or clean in DECLINE or clean in LEAVE
             or clean in STATUS_SELF or clean in STATUS_OTHER or clean in DATE_WORDS
             or clean in TOPPAIRS or clean in LIST_WORDS):
@@ -316,7 +368,7 @@ async def handle_relation(update, context, low):
             await say("💌 <b>У тебя пока нет пары</b>\n\nЧтобы предложить встречаться, ответь на сообщение человека словами «предложить отношения»."
                       if u.id == me.id else f"У {esc(disp(u))} нет пары.")
         else:
-            await say(pair_profile_text(row, u.id), None, pair_kb(u.id) if u.id == me.id else None)
+            await say(pair_profile_text(row, u.id), None, pair_kb(u.id, row["id"]) if u.id == me.id else None)
         return True
 
     if clean in DATE_WORDS:
@@ -407,6 +459,16 @@ async def on_rel_btn(update, context):
     row = pair_of(uid)
     if not row:
         return await q.answer("У тебя нет пары", show_alert=True)
+    if kind in ("open", "table", "profile", "history"):
+        if (chat not in ALLOWED or len(p) != (5 if kind=="table" else 4)
+                or p[2] != str(row["id"])):
+            return await q.answer("Открой актуальную карточку командой «отн».", show_alert=True)
+        await q.answer()
+        if kind == "history":
+            return await send_with_pic(bot, chat, hist_text(row["id"]), [], reply_to=mid)
+        if kind == "profile":
+            return await reply(update, pair_profile_text(row, uid), reply_markup=pair_kb(uid, row["id"]))
+        return await _action_card(update, row, uid, kind=="open" or p[3]=="1", kind=="table")
     if kind == "menu":
         what = p[2]
         await q.answer()

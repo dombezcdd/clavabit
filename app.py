@@ -72,6 +72,8 @@ async def post_init(app):
     setup_style()
     from services.chat_activity import setup as setup_activity
     setup_activity()
+    from services.pair_actions import setup as setup_pair_actions
+    setup_pair_actions()
     me = await app.bot.get_me()
     try:
         from services.premoji import setup as premoji_setup
