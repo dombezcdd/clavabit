@@ -68,7 +68,7 @@ def contest(count, end, background):
     label(58, 411, "Ты участвуешь" if count>=200 else "До участия", 25, 490, MINT if count>=200 else WHITE)
     label(941,411, f"{count} / 200" if count < 200 else "Порог пройден",24,325,WHITE,"Bold","rs")
     progress_bar(draw,min(1,count/200))
-    _stats(label,[("От 200","Мишка"),("От 500","Роза"),("Итоги · НСК",end)])
+    _stats(label,[("От 200","Мишка"),("От 500","Роза"),("Итоги · МСК",end)])
     return jpeg(im)
 
 

@@ -20,6 +20,9 @@ def setup():
             mid INTEGER NOT NULL, mark BLOB NOT NULL, ts INTEGER NOT NULL,
             PRIMARY KEY(day,chat,uid,mark), UNIQUE(day,chat,mid))""")
         db.execute("CREATE INDEX IF NOT EXISTS idx_work_day_user ON work_messages(day,chat,uid,ts)")
+        # Reassign only qualifying records within the new local day before cleanup.
+        db.execute("UPDATE OR IGNORE work_messages SET day=? WHERE day<>? AND ts>=? AND ts<?",
+                   (start, start, start, end))
         db.execute("DELETE FROM work_messages WHERE day<>?", (start,))
         # Only migrate today's qualifying messages still present at first startup.
         db.execute("""INSERT OR IGNORE INTO work_messages(day,chat,uid,mid,mark,ts)
@@ -54,4 +57,4 @@ def status(chat, uid):
     return (f"💬 Сообщения сегодня · {n}/{REQUIRED}\n"
             f"До допуска к сменам осталось ещё {REQUIRED-n}.\n\n"
             "Общайся в этом чате. Команды, повторы, ссылки и флуд не считаются. "
-            "Счётчик обнуляется в полночь по времени чата.")
+            "Счётчик обнуляется в 00:00 МСК.")

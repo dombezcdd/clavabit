@@ -16,7 +16,7 @@ OWNER_ID = (os.environ.get("OWNER_ID") or "").strip()   # числовой id в
 CHANNEL = "@clubClaveka"
 CHAT_TAG = "@clavekchat"
 
-TZ_HOURS = 7                    # часовой пояс чата (7 = Новосибирск, 3 = Москва/Стамбул)
+TZ_HOURS = 3                    # Москва (МСК, UTC+3)
 MIN_MSGS = 50                   # норма сообщений за день для награды
 MIN_LETTERS = 4                 # минимум букв в сообщении
 SPAM_SEC = 3                    # пауза между засчитанными сообщениями
@@ -65,4 +65,4 @@ MONO_TURN_TIMEOUT = 120    # секунд на ход, потом бот сам 
 MONO_IDLE_END = 1200       # секунд без действий людей: игра закрывается
 
 EXCHANGE_URL = os.getenv("EXCHANGE_URL", "https://dombezcdd.github.io/clavabit/exchange.html")
-BOT_VERSION = 215
+BOT_VERSION = 216

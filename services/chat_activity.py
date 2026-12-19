@@ -106,6 +106,6 @@ def render_progress(count, end):
     flow.progress_bar(d, min(count / goal, 1))
     label(57, 523, "Если выиграешь", 24, flow.GRAY)
     label(57, 584, "Роза" if count >= ROSE else "Мишка", 38)
-    label(478, 523, "Итоги по Новосибирску", 24, flow.GRAY)
+    label(478, 523, "Итоги по Москве", 24, flow.GRAY)
     label(478, 584, end, 38)
     return flow.jpeg(im)

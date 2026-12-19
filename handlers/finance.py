@@ -76,7 +76,7 @@ def _biz_view(me, b, notice="", details=""):
     t = b.current
     moment = datetime.fromtimestamp(b.next_at, TZ)
     tomorrow = moment.date() != datetime.fromtimestamp(b.stamp, TZ).date()
-    label = ("завтра " if tomorrow else "") + moment.strftime("%H:%M") + f" UTC{TZ_HOURS:+d}"
+    label = ("завтра " if tomorrow else "") + moment.strftime("%H:%M") + f" МСК (UTC{TZ_HOURS:+d})"
     prefix = f"biz:{me.id}:{b.level}:{b.bought}:"
 
     def btn(title, action):
@@ -302,7 +302,7 @@ async def exchange_private(update, context, target=""):
     if target not in {x[0] for x in STOCKS} | {"history"}:
         target = ""
     url = EXCHANGE_URL + "#s=" + market.snapshot(uid, STOCKS, STOCK_FEE, target)
-    lines = ["<b>Личная биржа</b> · " + now().strftime("%d.%m %H:%M")]
+    lines = ["<b>Личная биржа</b> · " + now().strftime("%d.%m %H:%M МСК")]
     if target == "history":
         for t in market.trades(uid):
             sold = t["qty"] < 0
@@ -371,7 +371,7 @@ def _card(s, period=1):
             f"<code>{graph or 'Собираем данные'}</code>\n"
             f"Мин. {min(hist):.2f}   Макс. {max(hist):.2f}\n\n"
             f"Комиссия 4–8% · зависит от продаж за день\n"
-            f"Обновлено в {now():%H:%M} · по доступным данным")
+            f"Обновлено в {now():%H:%M} МСК · по доступным данным")
 
 
 def _card_kb(sym, username, period=1):

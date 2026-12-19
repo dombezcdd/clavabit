@@ -58,7 +58,7 @@ def _rules(chat, start):
             "Напиши от 200 сообщений за два дня. Бот случайно выберет до двух победителей.\n\n"
             "🧸 От 200 до 499 сообщений · мишка\n🌹 От 500 сообщений · роза\n\n"
             "Шансы у всех равны. Флуд и повторы не считаются.\n\n"
-            f"Итоги {activity.finish_time(start)} по Новосибирску.\nЧтобы проверить прогресс, напиши «раздача».")
+            f"Итоги {activity.finish_time(start)} по Москве.\nЧтобы проверить прогресс, напиши «раздача».")
 
 
 def _result(row):
@@ -126,7 +126,7 @@ async def activity_tick(bot):
         if previous >= 0:
             users, ready = activity.totals(CHAT_ID)
             msg = (f"🎁 <b>Раздача</b> · прошли порог {ready} из {users} участников.\n"
-                   f"Итоги {activity.finish_time(start)} по Новосибирску.\n\nПроверь прогресс командой «раздача».")
+                   f"Итоги {activity.finish_time(start)} по Москве.\n\nПроверь прогресс командой «раздача».")
         await bot.send_message(CHAT_ID, msg, parse_mode=HTML)
         with db:
             db.execute("UPDATE activity_cycles SET report=? WHERE chat=?", (slot, CHAT_ID))
