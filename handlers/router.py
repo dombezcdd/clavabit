@@ -233,7 +233,7 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         set_args(context, text.split()[1:])
         return await cmd_report(update, context)
 
-    from handlers.antispam import check_ladder, handle_antispam_admin
+    from handlers.antispam import handle_antispam_admin
     if is_owner(user):
         from handlers.antichannel import handle_antichannel_admin
         from handlers.moderation import handle_warn_period
@@ -242,8 +242,6 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if await handle_antichannel_admin(update, context, low):
             return
     if is_owner(user) and await handle_antispam_admin(update, context, low):
-        return
-    if await check_ladder(update, context):
         return
     if await run_mod_shortcut(update, context, text):
         return

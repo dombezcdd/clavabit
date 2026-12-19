@@ -78,6 +78,8 @@ async def post_init(app):
     setup_pair_history()
     from services.awards import setup as setup_awards
     setup_awards()
+    from services.chat_guard import setup as setup_guard
+    setup_guard()
     me = await app.bot.get_me()
     try:
         from services.premoji import setup as premoji_setup
@@ -185,6 +187,12 @@ def main():
         ("orders", cmd_orders), ("gifts", cmd_gifts), ("market", cmd_market), ("sell", cmd_sell), ("unsell", cmd_unsell), ("done", cmd_order_done),
     ):
         app.add_handler(CommandHandler(name, fn))
+    from telegram.ext import ChatMemberHandler
+    from handlers.antispam import moderate, joined, on_guard
+    app.add_handler(MessageHandler(filters.UpdateType.MESSAGE & ~filters.StatusUpdate.ALL, moderate), group=-3)
+    app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, joined), group=-3)
+    app.add_handler(ChatMemberHandler(joined, ChatMemberHandler.CHAT_MEMBER), group=-3)
+    app.add_handler(CallbackQueryHandler(on_guard, pattern=r"^guard:"))
     from handlers.antichannel import on_channel_sender
     app.add_handler(MessageHandler(filters.SenderChat.ALL & ~filters.StatusUpdate.ALL & filters.UpdateType.MESSAGE, on_channel_sender), group=-2)
     app.add_handler(MessageHandler(filters.ALL & ~filters.StatusUpdate.ALL & filters.UpdateType.MESSAGE, on_any_message), group=-1)
