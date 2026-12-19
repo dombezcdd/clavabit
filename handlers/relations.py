@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 """Отношения: предложение, ответы, дети, обиды, кнопки и ежедневное содержание."""
 
-import asyncio
 import random
 import re
 import time
@@ -10,7 +9,7 @@ from types import SimpleNamespace
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
-from telegram.error import BadRequest
+from telegram.error import BadRequest, EndPointNotFound
 from services.pair_history import FILTERS, page as history_page
 from config import CHAT_ID, HTML, ALLOWED
 from core.helpers import reply, target_user
@@ -50,21 +49,16 @@ def pair_profile_text(row, uid):
     return "\n".join(lines)
 
 
-_table_slots = asyncio.Semaphore(2)
-
-
 async def _action_card(update, row, uid, expanded=True, edit=False):
-    from telegram import InputMediaPhoto
-    from telegram.error import BadRequest
     from services.pair_actions import counts
-    from services.pair_table import table
+    from services.pair_table import render
     pid = row["id"]
     members = [uid, partner_of(row, uid)]
     people = [urow(i) for i in members]
     homes = [HOUSES[p["house"]][0] for p in people if p and p["house"] in HOUSES]
     names = "  +  ".join(" ".join(uname(i).split())[:20] for i in members)
-    args = (names, fmt_dur(time.time()-row["since"]), homes[0] if homes else "Пока нет",
-            str(row["love"]), counts(pid), expanded)
+    rich, plain = render(names, fmt_dur(time.time()-row["since"]), homes[0] if homes else "Пока нет",
+            str(row["love"]), counts(pid), pid, uid, expanded)
     B = InlineKeyboardButton
     buttons = [[B("Свернуть" if expanded else "✨ Действия",
                   callback_data=f"rel:table:{pid}:{int(not expanded)}:{uid}"),
@@ -72,25 +66,30 @@ async def _action_card(update, row, uid, expanded=True, edit=False):
                [B("Меню пары", callback_data=f"rel:profile:{pid}:{uid}"),
                 B("История искр", callback_data=f"rel:history:{pid}:{uid}")]]
     kb = InlineKeyboardMarkup(buttons)
+    msg = update.effective_message
+    edit = edit and not msg.photo
+    payload = {"chat_id": msg.chat.id, "rich_message": {"html": rich}}
+    if edit:
+        payload["message_id"] = msg.message_id
+    else:
+        payload["reply_parameters"] = {"message_id": msg.message_id, "allow_sending_without_reply": True}
+        if msg.is_topic_message:
+            payload["message_thread_id"] = msg.message_thread_id
     try:
-        async with _table_slots:
-            photo = await asyncio.to_thread(table, *args)
-    except Exception:
-        log.exception("Карточка действий")
-        return await reply(update, "<b>Действия пары</b>\n\n" +
-                           "\n".join(f"{key} · {value}" for key,value in args[4].items()), reply_markup=pair_kb(uid, pid))
-    current = pair_of(uid)
-    if not current or current["id"] != pid:
-        return
+        # PTB 22 may not have a public send_rich_message wrapper.
+        return await msg.get_bot().do_api_request("editMessageText" if edit else "sendRichMessage", payload)
+    except (BadRequest, EndPointNotFound) as exc:
+        if "not modified" in str(exc).lower():
+            return
+        log.warning("Таблица пары недоступна, отправляем текст (%s)", type(exc).__name__)
     if edit:
         try:
-            return await update.callback_query.edit_message_media(
-                media=InputMediaPhoto(photo), reply_markup=kb)
+            return await update.callback_query.edit_message_text(plain, parse_mode=HTML, reply_markup=kb)
         except BadRequest as exc:
             if "not modified" not in str(exc).lower():
                 raise
             return
-    return await update.effective_message.reply_photo(photo, reply_markup=kb)
+    return await reply(update, plain, reply_markup=kb)
 
 
 def pair_kb(uid, pid):
@@ -490,7 +489,7 @@ async def on_rel_btn(update, context):
             return await q.answer("Открой историю заново через «отн».", show_alert=True)
         await q.answer()
         return await _show_history(update, row, uid, p[3], int(p[4]), edit=True)
-    if kind in ("open", "table", "profile", "history"):
+    if kind in ("open", "table", "profile", "history", "refresh"):
         if (chat not in ALLOWED or len(p) != (5 if kind=="table" else 4)
                 or p[2] != str(row["id"])):
             return await q.answer("Открой актуальную карточку командой «отн».", show_alert=True)
@@ -499,7 +498,7 @@ async def on_rel_btn(update, context):
             return await _show_history(update, row, uid)
         if kind == "profile":
             return await reply(update, pair_profile_text(row, uid), reply_markup=pair_kb(uid, row["id"]))
-        return await _action_card(update, row, uid, kind=="open" or p[3]=="1", kind=="table")
+        return await _action_card(update, row, uid, kind != "table" or p[3] == "1", kind in ("table", "refresh"))
     if kind == "menu":
         what = p[2]
         await q.answer()
