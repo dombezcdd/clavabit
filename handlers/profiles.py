@@ -52,6 +52,7 @@ async def send_profile(update, context, u):
         from handlers.hub import _btn, _setting_link
         keyboard = InlineKeyboardMarkup([[button, _setting_link(context.bot)],
                                          [_btn(u.id, "Значки", "badges"), _btn(u.id, "Репутация", "rep")],
+                                         [_btn(u.id, "Мои теги", "tags")],
                                          [_btn(u.id, "Сегодня", "today"), _btn(u.id, "Мои рекорды", "records")]])
     try:
         card = await flow_card(context.bot, u.id)

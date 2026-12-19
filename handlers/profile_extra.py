@@ -40,6 +40,10 @@ async def handle_profile_text(update, context, low, text):
     if update.effective_chat.id not in ALLOWED:
         return False
     me = update.effective_user
+    if low in ("теги", "мои теги"):
+        from handlers.hub import show
+        await show(update, context, "tags")
+        return True
     orig = text.strip()
     word, _, rest_low = low.partition(" ")
     rest = orig.partition(" ")[2].strip()

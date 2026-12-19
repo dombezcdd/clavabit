@@ -10,12 +10,13 @@ from database.db import db
 from database.state import state_get, state_set
 from handlers.flow_ui import present
 from services import community as stats, hub_art as art
+from services.profile_tags import TAGS, current as current_tag, locks as tag_locks, select_tag
 from services.stats import month_start, week_start
 
 PERIODS = {"day": "дня", "week": "недели", "month": "месяца"}
 GUIDE = {
     "people": ("Профиль", "«профиль» · открыть свою карточку\n«анкета» · посмотреть анкету\n"
-               "«репутация» · плюсы и минусы\n«значки» · твоя коллекция\n\n"
+               "«репутация» · плюсы и минусы\n«значки» · твоя коллекция\n«мои теги» · выбрать тег профиля\n\n"
                "Ответь словом «профиль» или «анкета» на сообщение, чтобы посмотреть данные участника. "
                "Свой фон можно сменить в личке."),
     "chat": ("Общение", "«топ» · показатели за день, неделю или месяц\n«битва мнений» · один опрос в день\n"
@@ -84,6 +85,21 @@ async def show(update, context, page="help"):
     edit = bool(update.callback_query)
     def btn(title, key):
         return _btn(uid, title, key)
+    if page == "tags":
+        touch(user)
+        row = urow(uid)
+        selected, locked = current_tag(row), tag_locks(row)
+        text = "<b>Мои теги</b>\n\n" + ("Сейчас · " + TAGS[selected] if selected else "Тег пока не выбран")
+        text += "\nВыбери один тег. Он появится под именем при следующем открытии профиля."
+        if locked:
+            text += "\n\n" + "\n".join(f"{TAGS[k]} · {v.lower()}" for k, v in locked.items())
+        buttons = [btn(("✓ " if k == selected else "🔒 " if k in locked else "") + label, "tag_" + k)
+                   for k, label in TAGS.items()]
+        rows = [buttons[i:i+2] for i in range(0, len(buttons), 2)]
+        if state_get(f"profile_tag:{uid}"):
+            rows.append([btn("Снять личный тег", "tag_off")])
+        editing = edit and update.callback_query.data.startswith(f"hub:{uid}:tag_")
+        return await present(update, text, K(rows), edit=editing)
     if page == "settings":
         if not private:
             return await present(update, "Управляй фоном, форматом и уведомлениями в личке.",
@@ -209,6 +225,10 @@ async def on_hub(update, context):
         return await q.answer()
     if getattr(q.message,"business_connection_id",None):
         return await q.answer()
+    if page.startswith("tag_"):
+        touch(q.from_user)
+        await q.answer(select_tag(urow(uid), page[4:]))
+        return await show(update, context, "tags")
     if page in ("worklight", "workdark", "workflow"):
         if not private:
             return await q.answer("Измени оформление в личке с ботом.")

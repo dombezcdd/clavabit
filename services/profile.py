@@ -35,6 +35,10 @@ async def build_profile(bot, row):
 
     name = f"@{row['username']}" if row["username"] else esc(row["name"])
     tag = f"<b>{esc(row['tag'])}</b>\n" if (row["tag"] or "").strip() else ""
+    from services.profile_tags import TAGS, current
+    personal = current(row)
+    if personal:
+        tag = f"<b>{TAGS[personal]}</b>\n" + tag
     st = row["streak"] if row["last_day"] in (d, (now() - timedelta(days=1)).strftime(FMT)) else 0
     ar = rank_of_id(uid)
     adm = f"🛡 {rank_title(ar)} (админ-ранг {ar})\n" if ar else ""
