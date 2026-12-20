@@ -68,6 +68,8 @@ async def post_init(app):
     init_business()
     from services.community import setup as setup_community
     setup_community()
+    from services.reputation import setup as setup_reputation
+    setup_reputation()
     from services.season_style import setup as setup_style
     setup_style()
     from services.chat_activity import setup as setup_activity
@@ -165,6 +167,8 @@ def main():
     from handlers.hub import cmd_settings, cmd_today, on_hub
     from handlers.awards import on_medal
     app.add_handler(CallbackQueryHandler(on_medal, pattern=r"^medal:"))
+    from handlers.reputation import on_vote
+    app.add_handler(CallbackQueryHandler(on_vote, pattern=r"^rv:"))
     app.add_handler(CallbackQueryHandler(on_hub, pattern=r"^hub:"))
     from handlers.party import button as party_button
     app.add_handler(CallbackQueryHandler(party_button, pattern=r"^party:"))

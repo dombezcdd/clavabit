@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Звание, ник, анкета (город, день рождения), «−реп», погода и поздравления с днём рождения."""
+"""Звание, ник, анкета (город, день рождения), погода и поздравления с днём рождения."""
 
 import asyncio
 import json
@@ -11,7 +11,7 @@ from datetime import datetime
 from config import ALLOWED, CHAT_ID
 from core.helpers import reply, target_user
 from core.logger import log
-from core.utils import disp, esc, find_by_username, link, now, today, touch, urow
+from core.utils import disp, esc, link, now, today, touch, urow
 from database.db import db
 from database.state import state_get, state_set
 from services.clans import clan_of
@@ -72,8 +72,6 @@ async def handle_profile_text(update, context, low, text):
         return True
     if word in ("погода", "!погода"):
         return await _weather(update, me, rest)
-    if re.match(r"^[-−–—]\s?(реп|rep)\b\s*(@\w+)?$", low):
-        return await _minus_rep(update, context, me, low)
     return False
 
 
@@ -176,39 +174,6 @@ async def _bday(update, me, v):
     val = f"{int(m.group(1)):02d}.{int(m.group(2)):02d}" + (f".{m.group(3)}" if m.group(3) else "")
     db.execute("UPDATE users SET bday=? WHERE user_id=?", (val, me.id)); db.commit()
     await reply(update, f"🎂 День рождения: <b>{val}</b>. Бот поздравит тебя в этот день")
-    return True
-
-
-async def _minus_rep(update, context, me, low):
-    m = re.search(r"@(\w+)", low)
-    tid = tname = None
-    if m:
-        r = find_by_username("@" + m.group(1))
-        if r:
-            tid, tname = r["user_id"], r["name"]
-    else:
-        t = target_user(update)
-        if t:
-            tid, tname = t.id, disp(t)
-    if not tid:
-        await reply(update, "Ответь на сообщение: «-реп» или «-реп @юз»")
-        return True
-    if tid == me.id:
-        await reply(update, "Себе репутацию менять нельзя 😉")
-        return True
-    d = today()
-    if db.execute("SELECT 1 FROM rep_log WHERE day=? AND giver=? AND target=?", (d, me.id, tid)).fetchone():
-        await reply(update, "Этому участнику ты уже менял репутацию сегодня")
-        return True
-    if db.execute("SELECT COUNT(*) FROM rep_log WHERE day=? AND giver=?", (d, me.id)).fetchone()[0] >= 5:
-        await reply(update, "Лимит: 5 репутаций в день")
-        return True
-    from services.community import record_vote
-    db.execute("INSERT INTO rep_log VALUES(?,?,?)", (d, me.id, tid))
-    record_vote(d, me.id, tid, -1)
-    db.execute("UPDATE users SET rep=rep-1 WHERE user_id=?", (tid,))
-    db.commit()
-    await reply(update, f"💢 {link(me.id, disp(me))} понизил репутацию {link(tid, tname)} (теперь {urow(tid)['rep']})")
     return True
 
 

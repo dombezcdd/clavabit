@@ -16,7 +16,7 @@ from services.stats import month_start, week_start
 PERIODS = {"day": "дня", "week": "недели", "month": "месяца"}
 GUIDE = {
     "people": ("Профиль", "«профиль» · открыть свою карточку\n«анкета» · посмотреть анкету\n"
-               "«репутация» · плюсы и минусы\n«значки» · твоя коллекция\n«мои теги» · выбрать тег профиля\n\n"
+               "«репутация @ник» · оценки и история\n«+реп @ник за помощь» · оценка с комментарием\nДля анонимного минуса нажми «−1» или напиши «-реп @ник причина» в личке бота. Комментарий увидят другие.\n«значки» · твоя коллекция\n«мои теги» · выбрать тег профиля\n\n"
                "Ответь словом «профиль» или «анкета» на сообщение, чтобы посмотреть данные участника. "
                "Свой фон можно сменить в личке."),
     "chat": ("Общение", "«топ» · показатели за день, неделю или месяц\n«битва мнений» · один опрос в день\n"
@@ -153,12 +153,8 @@ async def show(update, context, page="help"):
                              (PERIODS[page],leaders,place,count), edit=edit)
     kb = K([_personal(uid), [btn("Рекорды","records"),btn("Репутация","rep"),btn("Помощь","help")]])
     if page == "rep":
-        plus, minus, people = stats.votes(uid)
-        score = row["rep"] or 0
-        cap = (f"✨ <b>Репутация · {esc(disp(user))}</b>\n\nОбщий счёт · {score:+d}\n\n"
-               f"С версии 204 · {plus} плюсов и {minus} минусов\nОценили · {people} чел.\n"
-               "Старые оценки входят только в общий счёт.")
-        return await present(update, cap, kb, art.reputation,(score, plus, minus, people),edit=edit)
+        from handlers.reputation import show as show_reputation
+        return await show_reputation(update, context, uid)
     days, (date,best) = stats.days_and_record(uid)
     if page == "badges":
         have = stats.badges(row,best)

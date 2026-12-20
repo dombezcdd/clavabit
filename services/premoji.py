@@ -58,6 +58,11 @@ def _wrap(text):
     if not text or "<tg-emoji" in text or any(m in text for m in SKIP):
         return text
     topic = section.get()
+    if topic == "reputation":
+        first, sep, body = text.partition(" ")
+        pack = THEMES.get("work", {})
+        cid = pack.get(first) if first in ("💎", "⏳") else None
+        return f'<tg-emoji emoji-id="{cid}">{first}</tg-emoji>{sep}{body}' if cid else text
     if not topic and text.startswith(("💼 ", "🔒 <b>Смены", "💬 <b>Допуск")):
         topic = "work"
     icons = {**MAP, **THEMES.get(topic, {})}

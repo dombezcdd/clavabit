@@ -59,7 +59,8 @@ from handlers.profiles import cmd_month, cmd_quests, cmd_quiztop, cmd_top, cmd_w
 from handlers.ranks_admin import cmd_access, cmd_admins, cmd_demote, cmd_promote
 from handlers.relations import handle_relation
 from handlers.reports import cmd_report
-from handlers.rp import REP_RE, handle_rep, handle_rp
+from handlers.rp import handle_rp
+from handlers.reputation import handle as handle_reputation
 from services.profile import build_profile
 from services.quiz import try_quiz
 from services.relations import rel_add
@@ -205,6 +206,8 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     from handlers.slavchan import handle_slavchan
     if chat.type == "private":
+        if await handle_reputation(update, context, msg.text.strip()):
+            return
         if msg.text.strip().lower().startswith(("славчан","slavchan","ckfdxfy")) and await handle_slavchan(update, context, msg.text.strip()):
             return
         if is_owner(user) and await handle_admin_text(update, context, msg.text.strip().lower(), msg.text.strip()):
@@ -253,8 +256,10 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     if low == "последнее слово" or low.startswith("последнее слово "):
         return await last_word(update, text)
+    if await handle_reputation(update, context, text):
+        return
     hub_page = {"сегодня": "today", "мой день": "today", "настройки": "settings",
-                "репутация": "rep", "моя репутация": "rep", "значки": "badges",
+                "моя репутация": "rep", "значки": "badges",
                 "мои значки": "badges", "рекорды": "records", "мои рекорды": "records",
                 "топ дня": "day"}.get(low)
     if hub_page:
@@ -290,9 +295,7 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if nft_text:
         return await handle_nft(update, context, nft_text)
 
-    m = REP_RE.match(low)
-    if m:
-        return await handle_rep(update, context, m)
+
 
     ms = re.match(r"(продать|снять(?: с рынка)?)\s+#?(\d+)(?:\s+(\d+))?$", low)
     if ms:

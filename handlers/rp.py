@@ -1,58 +1,16 @@
 # -*- coding: utf-8 -*-
-"""rp-действия и репутация."""
+"""РП-действия."""
 
-import re
 from types import SimpleNamespace
 
 from content.data import RP, RP_API
-from core.helpers import reply, target_user, why_no_target
-from core.utils import disp, find_by_username, link, today, urow
-from database.db import db
+from core.helpers import reply, target_user
+from core.utils import disp, link, urow
 from services.media import send_with_pic
 from services.relations import REL_GAIN, REL_PIC, ea, offended_block, pair_of, partner_of, rel_add
-from services.xp import bump, check_quests
 
 
 # ============================ ОБЫЧНЫЕ СООБЩЕНИЯ ============================
-REP_RE = re.compile(r"^\+\s?(реп|rep)\b\s*(@\w+)?", re.I)
-
-
-async def handle_rep(update, context, m):
-    giver = update.effective_user
-    target_id, target_name = None, None
-    if m.group(2):
-        r = find_by_username(m.group(2))
-        if r:
-            target_id, target_name = r["user_id"], r["name"]
-    else:
-        t = target_user(update)
-        if t:
-            target_id, target_name = t.id, disp(t)
-    if not target_id:
-        return await reply(update, why_no_target(update, "Ответь на сообщение участника: «+реп» или напиши «+реп @юз»"))
-    if target_id == giver.id:
-        return await reply(update, "Себе репутацию ставить нельзя 😉")
-    d = today()
-    if db.execute("SELECT 1 FROM rep_log WHERE day=? AND giver=? AND target=?",
-                  (d, giver.id, target_id)).fetchone():
-        return await reply(update, "Этому участнику ты уже ставил +реп сегодня.")
-    given_today = db.execute("SELECT COUNT(*) FROM rep_log WHERE day=? AND giver=?",
-                             (d, giver.id)).fetchone()[0]
-    if given_today >= 5:
-        return await reply(update, "Лимит: 5 репутаций в день.")
-    from services.community import record_vote
-    db.execute("INSERT INTO rep_log VALUES(?,?,?)", (d, giver.id, target_id))
-    record_vote(d, giver.id, target_id, 1)
-    db.execute("UPDATE users SET rep=rep+1 WHERE user_id=?", (target_id,))
-    db.execute("UPDATE users SET rep_given=rep_given+1 WHERE user_id=?", (giver.id,))
-    db.commit()
-    bump(giver.id, "repgiven")
-    rep = urow(target_id)["rep"]
-    await reply(update, f"✨ {link(giver.id, disp(giver))} повысил репутацию "
-                        f"{link(target_id, target_name)} (теперь {rep})")
-    await check_quests(context.bot, giver.id)
-
-
 async def handle_rp(update, context, key, dot=False):
     me = update.effective_user
     if dot:
