@@ -82,17 +82,19 @@ def _biz_view(me, b, notice="", details=""):
     def btn(title, action):
         return InlineKeyboardButton(title, callback_data=prefix + action)
 
-    lines = [notice, f"🏪 <b>{b.tier.name}</b> · {link(me.id, disp(me))}\n"
-             f"Касса · <b>{b.cash}</b> {COIN}\nБаланс · {coins_of(me.id)} {COIN}",
-             f"⏳ {label} · +{b.upcoming} {COIN}\nЗа 8 полных периодов · +{b.tier.daily} {COIN}"]
+    icon = "🏭" if b.level >= 4 else "🏪"
+    lines = [notice, f"{icon} <b>{b.tier.name} · {b.level} из {len(TIERS)}</b>\n{link(me.id, disp(me))}",
+             f"В кассе · <b>{b.cash} {COIN}</b>\nНа балансе · {coins_of(me.id)} {COIN}",
+             f"Доход за сутки · <b>{b.tier.daily} {COIN}</b>\nКасса пополняется каждые 3 часа.",
+             f"⏳ Следующее начисление · {label}\nВ кассу поступит <b>+{b.upcoming} {COIN}</b>"]
     if t != b.tier:
         lines.append(f"Текущий период завершится по ставке «{t.name}». Новая ставка действует со следующего периода.")
     rows = []
     if details == "cost":
-        lines.append(f"📋 <b>Ближайшее начисление</b>\nВыручка · +{t.sales}\nЗарплаты · −{t.wages}\n"
+        lines.append(f"📋 <b>{t.name} · расчёт за 3 часа</b>\nВыручка · +{t.sales}\nЗарплаты · −{t.wages}\n"
                      f"Обслуживание · −{t.upkeep}\nНадбавка к выплате · +{b.upcoming-t.profit}\n"
                      f"Итого · <b>+{b.upcoming}</b> {COIN}\n\n"
-                     f"Надбавка за 3 часа · {t.bonus_quarters/4:g}. Дробная часть переходит в следующий период.")
+                     f"Если не забирать доход, в кассе будет {b.cash+b.upcoming} {COIN}.")
     elif details == "levels":
         lines.append(_biz_catalog())
     elif details == "up" and b.level < len(TIERS):
@@ -100,12 +102,13 @@ def _biz_view(me, b, notice="", details=""):
         delta = nxt.daily - b.tier.daily
         lines.append(f"Перейти на «{nxt.name}» за <b>{nxt.price}</b> {COIN}?\n"
                      f"Прибыль за сутки · {b.tier.daily} → {nxt.daily} (+{delta})\n"
-                     f"Окупаемость в днях · {nxt.price/delta:.1f}\n"
+                     f"Окупаемость · {nxt.price/delta:.1f} дн.\n\n"
                      "Деньги в кассе и остаток времени сохранятся.")
         lack = nxt.price - coins_of(me.id)
         if lack > 0:
             lines.append(f"Не хватает {lack} {COIN} на балансе.")
         else:
+            lines.append(f"После покупки останется <b>{-lack} {COIN}</b>.")
             rows.append([btn(f"Улучшить за {nxt.price}", "confirm")])
     elif details == "ask_sell":
         lines.append(f"Продать «{b.tier.name}»? Ты получишь {b.resale} {COIN} за бизнес и деньги из кассы "

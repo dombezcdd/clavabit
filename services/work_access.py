@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from config import SPAM_SEC, TZ
 from database.db import db
 
-REQUIRED = 100
+REQUIRED = 30
 
 
 def _bounds():
@@ -69,11 +69,16 @@ def status(chat, uid):
     n = count(chat, uid)
     limit, pct = terms(chat, uid)
     used = progress(uid)["shifts"]
-    lines = [f"💼 <b>Смены сегодня</b> · {used} из {limit}",
-             f"💰 Ставка · {pct}% для новых смен",
-             f"💬 Сообщения · {n}/{REQUIRED}"]
+    lines = [f"<b>Смены сегодня · {used} из {limit}</b>", "",
+             f"Зачтено сообщений · <b>{n} из {REQUIRED}</b>",
+             f"Ставка для новых смен · <b>{pct}%</b>", ""]
     if n < REQUIRED:
-        lines.extend(["", f"После {REQUIRED} сообщений откроются полная ставка и до {MAX_SHIFTS_DAY} смен за день.",
-                      "Уже отработанные смены входят в этот лимит."])
-    lines.extend(["", "⏳ Новый день начинается в 00:00 МСК."])
+        left = REQUIRED - n
+        word = "сообщений" if 11 <= left <= 14 else (
+            "сообщение" if left % 10 == 1 else "сообщения" if left % 10 in (2,3,4) else "сообщений")
+        lines.extend([f"До полной ставки и лимита в {MAX_SHIFTS_DAY} смен нужно ещё <b>{left} {word}</b>.",
+                      "Завершённые смены уже входят в этот лимит."])
+    else:
+        lines.append(f"Полная ставка открыта. Остаток смен на сегодня · {max(0,limit-used)}.")
+    lines.extend(["", "Ставка фиксируется в начале смены.", "⏳ Новый день начинается в 00:00 МСК."])
     return "\n".join(lines)

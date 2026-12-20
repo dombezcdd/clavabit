@@ -251,6 +251,15 @@ async def on_hub(update, context):
         from handlers.finance import _business
         return await _business(update,q.from_user,"view")
     await q.answer()
+    if not private and page in ("shift", "access"):
+        touch(q.from_user)
+        if page == "access":
+            from services.work_access import status
+            from core.helpers import reply
+            return await reply(update, status(chat.id, uid),
+                               reply_markup=K([[_btn(uid, "Моя работа", "work")]]))
+        from handlers.work import life_work
+        return await life_work(update, context)
     if not private and page=="work":
         from handlers.work import life_job_my, life_jobs_find
         from services.jobs import JOBS

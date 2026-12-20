@@ -130,14 +130,14 @@ async def life_work(update, context):
     limit, pct = work_access.terms(chat, me.id)
     used = _worked(me.id)
     if used >= MAX_SHIFTS_DAY:
-        return await reply(update, f"☕ <b>Рабочий день окончен</b>\n\nВсе {MAX_SHIFTS_DAY} смен позади. Можно выдохнуть)")
+        return await reply(update, f"☕ <b>Рабочий день окончен</b>\n\nВсе {MAX_SHIFTS_DAY} смен завершены. Новый день начнётся в 00:00 МСК.")
     if used >= limit:
         return await reply(update, f"☕ <b>Лимит смен на полставки исчерпан</b>\n\n"
                            + work_access.status(chat, me.id))
     name, base, cd, req = JOBS[row["job"]]
     left = (row["last_work"] or 0) + job_cd_hours(row) * 3600 - time.time()
     if left > 0:
-        return await reply(update, f"⏳ <b>До следующей смены · {_time_label(math.ceil(left / 60))}</b>\n\nПока можно выпить чаю) Потом напиши «работать».")
+        return await reply(update, f"⏳ <b>До следующей смены · {_time_label(math.ceil(left / 60))}</b>\n\nКогда перерыв закончится, напиши «работать».")
     job = row["job"]
     n = random.randint(100, 999)
     kind, answer, target, extra = "word", "", 0, ""
@@ -193,8 +193,8 @@ async def life_work(update, context):
         hint += banner(me.id)
     except Exception:
         pass
-    caption = (f"{link(me.id, disp(me))}, новое задание!\n"
-               f"Смена {used+1}/{limit} · ставка {pct}%\n\n{text}{hint}")
+    caption = (f"💼 <b>{esc(name)} · смена {used+1} из {limit}</b>\n"
+               f"{link(me.id, disp(me))} · ставка {pct}%\n\n{text}{hint}")
     # Для примера на карточку попадает только вопрос. Ответ хранится в job_tasks.
     prompt = q if kind == "math" else answer if kind == "word" else text
     try:
@@ -249,6 +249,12 @@ def _availability(row, chat):
             _time_label(round(pause * 60)))
 
 
+def _work_buttons(uid, result=False):
+    first = ("Моя работа", "work") if result else ("Работать", "shift")
+    return own_kb([[InlineKeyboardButton(first[0], callback_data=f"hub:{uid}:{first[1]}"),
+                    InlineKeyboardButton("Допуск", callback_data=f"hub:{uid}:access")]])
+
+
 async def _personal_card(target, uid, renderer, caption, **kwargs):
     from handlers.finance import _send_photo
     from services.profile_flow import background
@@ -257,8 +263,8 @@ async def _personal_card(target, uid, renderer, caption, **kwargs):
             data = await asyncio.to_thread(renderer, background=background(uid), **kwargs)
     except Exception:
         log.exception("Не удалось создать карточку работы")
-        return await target.reply_text(caption, parse_mode=HTML)
-    return await _send_photo(target, data, caption)
+        return await target.reply_text(caption, parse_mode=HTML, reply_markup=_work_buttons(uid))
+    return await _send_photo(target, data, caption, reply_markup=_work_buttons(uid))
 
 
 @themed("work")
@@ -284,6 +290,7 @@ async def finish_task(bot, chat_id, uid, reply_to=None, mult=1.0, score=None):
         pay = max(1, int(pay * mult))
         details.append(f"Мини-игра · {score}/100 · оплата ×{mult:g}")
     rate = tax_rate(row)
+    gross = pay
     tax = int(pay * rate)
     pay = work_access.salary(pay - tax, t["pay_pct"])
     if t["pay_pct"] == 50:
@@ -329,10 +336,12 @@ async def finish_task(bot, chat_id, uid, reply_to=None, mult=1.0, score=None):
     rank = career_title(shifts)
     available, _ = _availability(current, chat_id)
     balance = coins_of(uid)
-    status = (f"Поздравляем с повышением!\nНовое звание · <b>{rank}</b>"
-              if promotion_bonus else "Смена успешно завершена!")
-    lines = [f"💼 <b>{esc(name)}</b> · {link(uid, row['name'])}", "", status, "",
-             f"💰 <b>Зарплата</b> · +{_num(pay)} славКоин"]
+    lines = [f"💼 <b>{esc(name)} · смена завершена</b>", link(uid, row['name']), "",
+             f"💰 <b>Зарплата · +{_num(pay)} славКоин</b>"]
+    if promotion_bonus:
+        lines.append(f"Новое звание · <b>{esc(rank)}</b>")
+    if tax or t["pay_pct"] < 100:
+        details.insert(0, f"Начислено до налога и применения ставки · {_num(gross)} славКоин")
     if promotion_bonus:
         lines.append(f"Бонус за повышение · +{_num(promotion_bonus)} славКоин")
     lines.extend([f"Опыт · +{xp}", f"Баланс · {_num(balance)}"])
@@ -354,9 +363,9 @@ async def finish_task(bot, chat_id, uid, reply_to=None, mult=1.0, score=None):
                 background=background(uid))
     except Exception:
         log.exception("Не удалось создать карточку итогов смены")
-        return await bot.send_message(chat_id, text=caption, parse_mode=HTML, reply_parameters=rp)
+        return await bot.send_message(chat_id, text=caption, parse_mode=HTML, reply_parameters=rp, reply_markup=_work_buttons(uid, True))
     from handlers.finance import _send_photo
-    return await _send_photo((bot, chat_id), data, caption, reply_parameters=rp)
+    return await _send_photo((bot, chat_id), data, caption, reply_parameters=rp, reply_markup=_work_buttons(uid, True))
 
 
 @themed("work")
@@ -415,24 +424,27 @@ async def life_job_my(update, context, *, hired=False):
     if bonus:
         extra.append(f"дом +{bonus}%")
     if has_business(me.id):
-        extra.append("бизнес: +2 ч к паузе между сменами")
+        extra.append("бизнес +2 ч к перерыву")
     pct = t["pay_pct"] if available == "смена идёт" else work_access.terms(update.effective_chat.id, me.id)[1]
     pay = work_access.salary(job_pay(row), pct)
     next_text = "Смена уже идёт." if available == "смена идёт" else f"Следующая смена {available}."
+    chat = update.effective_chat.id
+    limit, current_pct = work_access.terms(chat, me.id)
     text = (f"💼 <b>{esc(name)}</b> · {career_title(sh)}\n\n"
-            f"💰 <b>Зарплата за смену</b> · {_num(pay)} славКоин\n"
-            f"<i>Ставка · {pct}% · {' · '.join(extra)}</i>\n\n"
-            f"Смен завершено · {sh}\n{_until(sh)}\n\n"
-            f"Перерыв · {pause}\n⏳ {next_text}")
-    text += "\n\n" + work_access.status(update.effective_chat.id, me.id)
+            f"💰 Зарплата до налога · <b>{_num(pay)} славКоин</b>\n"
+            f"Ставка · {pct}%\n{' · '.join(extra)}\n\n"
+            f"Стаж · {sh} смен\n{_until(sh)}\nСегодня · {_worked(me.id)} из {limit} смен\n\n"
+            f"⏳ {next_text}\nПерерыв · {pause}")
+    if current_pct != pct:
+        text += f"\n\nСтавка для новых смен · {current_pct}%."
+    elif current_pct < 100:
+        text += f"\n\nЗачтено для полной ставки · {work_access.count(chat, me.id)} из {work_access.REQUIRED} сообщений."
     if hired:
         text = f"✅ <b>Ты в команде!</b>\n\n{text}\n\nЧтобы выйти на смену, напиши «работать»."
     from database.state import state_get
     theme = state_get(f"work_theme:{me.id}", "dark")
     if theme != "flow":
         from services.work_pass import employee_card
-        chat = update.effective_chat.id
-        limit, _ = work_access.terms(chat, me.id)
         return await _personal_card(
             update.effective_message, me.id, employee_card, text, job=name, job_key=row["job"],
             person="@" + me.username if me.username else disp(me), rank=career_title(sh),

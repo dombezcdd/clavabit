@@ -31,8 +31,8 @@ TIERS = (
     Tier("Ларёк", 180, 5, 1, 1, 1),
     Tier("Магазин", 300, 9, 2, 2, 2),
     Tier("Кафе", 480, 15, 4, 3, 3),
-    Tier("Фабрика", 720, 24, 7, 5, 4),
-    Tier("Завод", 960, 32, 10, 6, 6),
+    Tier("Фабрика", 720, 24, 7, 5, 8),
+    Tier("Завод", 960, 32, 10, 6, 12),
 )
 
 
@@ -65,6 +65,17 @@ def init_business():
                     db.execute("UPDATE business SET cash=cash+?,last_collect=last_collect+?,"
                                "period_level=level WHERE user_id=?", (earned, n * PERIOD, row["user_id"]))
 
+        # Только полные периоды до первого запуска v227 идут по ставкам v226.
+        if not db.execute("SELECT 1 FROM state WHERE key='business_rates_227'").fetchone():
+            previous = TIERS[:3] + (Tier("Фабрика", 720, 24, 7, 5, 4),
+                                     Tier("Завод", 960, 32, 10, 6, 6))
+            for row in db.execute("SELECT * FROM business WHERE level>=4 AND last_collect<=?",
+                                  (stamp-PERIOD,)).fetchall():
+                b = snapshot(row, stamp, tiers=previous)
+                db.execute("""UPDATE business SET cash=?,last_collect=?,period_level=?,remainder=?
+                              WHERE user_id=?""", (b.cash,b.start,b.period_level,b.remainder,row["user_id"]))
+            db.execute("INSERT INTO state(key,value) VALUES('business_rates_227','1')")
+
 
 @dataclass(frozen=True)
 class Till:
@@ -94,14 +105,14 @@ class Till:
         return self.start + PERIOD
 
 
-def snapshot(row, stamp):
+def snapshot(row, stamp, *, tiers=TIERS):
     """Досчитываем любое число периодов за O(1), не отбрасывая остаток времени."""
     level, start = row["level"], row["last_collect"]
     cash, first = row["cash"], row["period_level"]
     count = max(0, int((stamp - start) // PERIOD))
     remainder = row["remainder"]
     if count:
-        old, tier = TIERS[first - 1], TIERS[level - 1]
+        old, tier = tiers[first - 1], tiers[level - 1]
         bonus, remainder = divmod(remainder + old.bonus_quarters + (count - 1)*tier.bonus_quarters, 4)
         cash += old.profit + (count - 1) * tier.profit + bonus
         start += count * PERIOD
