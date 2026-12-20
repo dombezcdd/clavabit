@@ -50,7 +50,7 @@ async def _avatar_bytes(bot, uid):
     return None
 
 
-async def send_certificate(bot, chat_id, row, married, reply_to=None, caption=None):
+async def send_certificate(bot, chat_id, row, married, reply_to=None, caption=None, *, markup=None):
     """Свидетельство одним сообщением вместе с текстом (caption). True, если отправилось."""
     try:
         a, b = row["a"], row["b"]
@@ -59,7 +59,7 @@ async def send_certificate(bot, chat_id, row, married, reply_to=None, caption=No
         av_a, av_b = await asyncio.gather(_avatar_bytes(bot, a), _avatar_bytes(bot, b))
         buf = await asyncio.to_thread(make_certificate, uname(a), uname(b), av_a, av_b, date_str, married)
         rp = ReplyParameters(message_id=reply_to, allow_sending_without_reply=True) if reply_to else None
-        await bot.send_photo(chat_id, buf, reply_parameters=rp, parse_mode=HTML,
+        await bot.send_photo(chat_id, buf, reply_parameters=rp, parse_mode=HTML, reply_markup=markup,
                              caption=caption or f"📜 {link(a, uname(a))} и {link(b, uname(b))}")
         return True
     except Exception as e:

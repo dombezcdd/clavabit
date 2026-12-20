@@ -23,27 +23,27 @@ from services.certificate import send_certificate
 from services.economy import coins_of, give_coins
 from services.jobs import HOUSES
 from services.media import send_with_pic
-from services.relations import ACCEPT, DATE_WORDS, DAUGHTERS, DECLINE, DIVORCE_COST, KIDS_MAX, KID_COST, LEAVE, LIST_WORDS, PROPOSE, REL_ASK_SEC, REL_START, REL_TXT_ACCEPT, REL_TXT_DECLINE, REL_TXT_PROPOSE, SONS, SPARK_RATE, STATUS_OTHER, STATUS_SELF, TOPPAIRS, delete_pair, ea, fmt_dur, kids_of, offended_block, pair_by_id, pair_of, partner_of, spark_add, spark_line, uname, upkeep
+from services.relations import ACCEPT, DATE_WORDS, DAUGHTERS, DECLINE, DIVORCE_COST, KIDS_MAX, KID_COST, LEAVE, LIST_WORDS, PROPOSE, REL_ASK_SEC, REL_START, REL_TXT_ACCEPT, REL_TXT_DECLINE, REL_TXT_PROPOSE, SONS, SPARK_RATE, STATUS_OTHER, STATUS_SELF, TOPPAIRS, delete_pair, ea, fmt_dur, kids_of, offended_block, pair_by_id, pair_of, partner_of, spark_add, spark_level, uname, upkeep
 
 
-def pair_profile_text(row, uid):
+def pair_profile_text(row, uid, own=True):
     p = partner_of(row, uid)
     kids = kids_of(row["id"])
-    sons = sum(1 for k in kids if k["gender"] == "м")
     me_r, p_r = urow(uid), urow(p)
     hs = [HOUSES[r["house"]][0] for r in (me_r, p_r) if r and r["house"] in HOUSES]
     pets = db.execute("SELECT * FROM pets WHERE owner IN (?,?)", (uid, p)).fetchall()
-    lines = [f"❤️ <b>Твоя пара</b>\n{link(p, uname(p))}\n", f"Номер пары · {row['id']}"]
+    title = "Ваши отношения" if own else "Отношения"
+    lines = [f"💗 <b>{title}</b>\n",
+             f"{link(uid, uname(uid))} × {link(p, uname(p))}",
+             f"Вместе · <b>{fmt_dur(time.time() - row['since'])}</b>"]
     if row["married_at"]:
         lines.append(f"💍 В браке с {fmt_when(row['married_at'])}")
-    lines.append(spark_line(row))
-    lines.append(f"⏳ Вместе · {fmt_dur(time.time() - row['since'])}")
-    if hs:
-        lines.append("🏠 Дом: " + ", ".join(hs[:1]))
-    if pets:
-        lines.append("🐾 Питомцы: " + ", ".join(esc(x["name"]) for x in pets))
-    lines.append(f"\n👶 Сыновья · {sons}   Дочери · {len(kids) - sons}")
-    lines.append(f"🎯 Совместные действия · {row['actions'] or 0}")
+    amount = f"{row['love']:,}".replace(",", " ")
+    lines.extend([f"\n🔥 Искры · <b>{amount}</b>",
+                  f"Уровень отношений · <b>{spark_level(row['love'])}</b>",
+                  f"Ежедневный расход · <b>{upkeep(row)} искр</b>",
+                  f"\n🏠 Дом · {esc(hs[0]) if hs else 'Пока нет'}",
+                  f"Дети · {len(kids)}", f"Питомцы · {len(pets)}"])
     if row["offended"]:
         lines.append(f"🙁 {esc(uname(row['offended']))} обиделся(ась)")
     return "\n".join(lines)
@@ -93,12 +93,36 @@ async def _action_card(update, row, uid, expanded=True, edit=False):
 
 
 def pair_kb(uid, pid):
-    B = InlineKeyboardButton
+    def btn(title, kind):
+        return InlineKeyboardButton(title, callback_data=f"rel:{kind}:{pid}:{uid}")
     return InlineKeyboardMarkup([
-        [B("✨ Действия", callback_data=f"rel:open:{pid}:{uid}")],
-        [B("💰 Купить искры", callback_data=f"rel:menu:buy:{uid}"), B("🏠 Дом", callback_data=f"rel:menu:house:{uid}")],
-        [B("🐾 Питомцы", callback_data=f"rel:menu:pets:{uid}"), B("👶 Дети", callback_data=f"rel:menu:kids:{uid}")],
-        [B("📊 История", callback_data=f"rel:history:{pid}:{uid}")]])
+        [btn("✨ Действия", "open"), btn("Свидание", "date")],
+        [btn("Семья", "family"), btn("Дом", "house")],
+        [btn("История искр", "history")]])
+
+
+def family_info(row, uid):
+    pid = row["id"]
+    kids = kids_of(pid)
+    sons = sum(k["gender"] == "м" for k in kids)
+    pets = db.execute("SELECT name FROM pets WHERE owner IN (?,?)", (row["a"],row["b"]))
+    names = ", ".join(esc(p["name"]) for p in pets) or "Пока нет"
+    text = (f"💗 <b>Семья · пара №{pid}</b>\n\nСыновья · {sons}\nДочери · {len(kids)-sons}"
+            f"\nПитомцы · {names}\n\nСовместные действия · {row['actions'] or 0}")
+    def btn(label, key):
+        return InlineKeyboardButton(label, callback_data=f"rel:menu:{key}:{uid}")
+    return text, InlineKeyboardMarkup([
+        [btn("Дети", "kids"),btn("Питомцы", "pets")],
+        [btn("Купить искры", "buy")],
+        [InlineKeyboardButton("Моя пара", callback_data=f"rel:profile:{pid}:{uid}")]])
+
+
+def date_prompt(row, uid):
+    if offended_block(uid, partner_of(row, uid)):
+        return "Сейчас свидание недоступно. Сначала помиритесь.", None
+    if row["date_day"] == today():
+        return "Сегодня вы уже были на свидании. Следующее доступно завтра.", None
+    return "🌹 <b>Свидание</b>\n\nКуда пойдёте? Платит тот, кто выбирает место.", date_kb(uid)
 
 
 @themed("love")
@@ -117,7 +141,7 @@ async def rel_answer(bot, chat_id, me_id, accept, reply_to=None, token=None):
         await send_with_pic(bot, chat_id, text, ["отн:" + pic] if pic else [], reply_to=reply_to)
 
     if time.time() - pr["created"] > REL_ASK_SEC:
-        await out("⌛ Время на ответ вышло (2 минуты), предложение отменено.")
+        await out("Время на ответ вышло. Предложение отменено.")
         return True
     if not accept:
         await out(random.choice(REL_TXT_DECLINE).format(a=link(a, uname(a)), b=link(me_id, uname(me_id)),
@@ -130,12 +154,16 @@ async def rel_answer(bot, chat_id, me_id, accept, reply_to=None, token=None):
         db.execute("INSERT INTO spark_log(pair_id,delta,reason,who,ts,bal) VALUES(?,?,?,?,?,?)",
                    (cur.lastrowid, REL_START, "начало отношений", "", time.time(), REL_START))
         db.commit()
-        txt = (random.choice(REL_TXT_ACCEPT).format(a=link(a, uname(a)), b=link(me_id, uname(me_id))) +
-               f"\n🔥 Искры: {REL_START} (общий баланс пары, они тратятся раз в сутки)\n"
-               f"Пополняйте искры: «поцеловать», «обнять», «свидание», задания на работе. "
-               f"Профиль: «моя пара»")
-        if not await send_certificate(bot, chat_id, pair_of(me_id), False, reply_to, caption=txt):
-            await out(txt, "пара")
+        pair = pair_of(me_id)
+        pid = pair["id"]
+        txt = (REL_TXT_ACCEPT[0].format(a=link(a, uname(a)), b=link(me_id, uname(me_id))) +
+               f"\n\n🔥 Начальный баланс · <b>{REL_START} искр</b>\n\n"
+               "Ходите на свидания и обнимайтесь, чтобы пополнять запас искр.")
+        kb = InlineKeyboardMarkup([[
+            InlineKeyboardButton("Наши отношения", callback_data=f"rel:shared:{pid}:profile"),
+            InlineKeyboardButton("Свидание", callback_data=f"rel:shared:{pid}:date")]])
+        if not await send_certificate(bot, chat_id, pair, False, reply_to, caption=txt, markup=kb):
+            await send_with_pic(bot, chat_id, txt, ["отн:пара"], reply_to=reply_to, markup=kb)
     return True
 
 
@@ -146,20 +174,23 @@ async def rel_leave_ask(update, context):
     if not row:
         return False
     p = partner_of(row, me.id)
-    cost = f"\nРазвод в браке стоит {DIVORCE_COST} славКоин." if row["married_at"] else ""
-    kb = InlineKeyboardMarkup([[InlineKeyboardButton("💔 Расторгнуть", callback_data=f"rel:leave:{me.id}"),
-                                InlineKeyboardButton("Отмена", callback_data=f"rel:cancel:{me.id}")]])
-    await send_with_pic(context.bot, update.effective_chat.id,
-                        f"💔 {link(me.id, disp(me))}, вы действительно хотите расторгнуть отношения с "
-                        f"{link(p, uname(p))}? Это действие навсегда: искры и дети пропадут, монеты семейного счёта делятся поровну."
-                        + cost, [], reply_to=update.effective_message.message_id, markup=kb)
+    married = int(bool(row["married_at"]))
+    cost = f"\n\nСтоимость развода · <b>{DIVORCE_COST} славКоин</b>" if married else ""
+    kb = InlineKeyboardMarkup([[
+        InlineKeyboardButton("Расстаться", callback_data=f"rel:leave:{row['id']}:{married}:{me.id}"),
+        InlineKeyboardButton("Отмена", callback_data=f"rel:cancel:{me.id}")]])
+    text = (f"💔 <b>Завершить отношения?</b>\n\nТы собираешься расстаться с {link(p, uname(p))}.\n\n"
+            "После расставания вы потеряете все искры и детей. Средства семейного счёта разделятся поровну."
+            + cost + "\n\n<b>Восстановить отношения будет невозможно.</b>")
+    await send_with_pic(context.bot, update.effective_chat.id, text, [],
+                        reply_to=update.effective_message.message_id, markup=kb)
     return True
 
 
 @themed("love")
-async def rel_leave_do(bot, chat_id, uid, reply_to=None):
+async def rel_leave_do(bot, chat_id, uid, reply_to=None, expected=None):
     row = pair_of(uid)
-    if not row:
+    if not row or (expected and expected != (str(row["id"]), str(int(bool(row["married_at"]))))):
         return False
     p = partner_of(row, uid)
     married = bool(row["married_at"])
@@ -357,7 +388,7 @@ async def handle_relation(update, context, low):
     if clean in PROPOSE:
         other = target_user(update)
         if not other or other.id == me.id:
-            await say("Ответь этими словами на сообщение человека: «предложить отношения» 💌")
+            await say("Ответь на сообщение участника командой <code>предложить отношения</code>.")
         elif pair_of(me.id):
             await say("Ты уже в отношениях. Сначала «расстаться».")
         elif pair_of(other.id):
@@ -368,8 +399,8 @@ async def handle_relation(update, context, low):
             db.execute("INSERT OR REPLACE INTO proposals(to_id,from_id,created,msg_id) VALUES(?,?,?,?)",
                        (other.id, me.id, ts, msg.message_id))
             db.commit()
-            kb = InlineKeyboardMarkup([[InlineKeyboardButton("💖 Да", callback_data=f"rel:yes:{ts}:{other.id}"),
-                                        InlineKeyboardButton("💔 Нет", callback_data=f"rel:no:{ts}:{other.id}")]])
+            kb = InlineKeyboardMarkup([[InlineKeyboardButton("💗 Принять", callback_data=f"rel:yes:{ts}:{other.id}"),
+                                        InlineKeyboardButton("Отказаться", callback_data=f"rel:no:{ts}:{other.id}")]])
             await say(random.choice(REL_TXT_PROPOSE).format(a=link(me.id, disp(me)),
                                                             b=link(other.id, disp(other))),
                       "предложение", kb)
@@ -388,23 +419,18 @@ async def handle_relation(update, context, low):
         u = u or me
         row = pair_of(u.id)
         if not row:
-            await say("💌 <b>У тебя пока нет пары</b>\n\nЧтобы предложить встречаться, ответь на сообщение человека словами «предложить отношения»."
+            await say("💌 <b>У тебя пока нет пары</b>\n\nЧтобы начать отношения, ответь на сообщение участника командой <code>предложить отношения</code>."
                       if u.id == me.id else f"У {esc(disp(u))} нет пары.")
         else:
-            await say(pair_profile_text(row, u.id), None, pair_kb(u.id, row["id"]) if u.id == me.id else None)
+            await say(pair_profile_text(row, u.id, own=u.id == me.id), None, pair_kb(u.id, row["id"]) if u.id == me.id else None)
         return True
 
     if clean in DATE_WORDS:
         row = pair_of(me.id)
         if not row:
             return False
-        p = partner_of(row, me.id)
-        if offended_block(me.id, p):
-            await say("🙁 Ваша половинка обижена на вас, все действия недоступны.")
-        elif row["date_day"] == today():
-            await say("Сегодня вы уже ходили на свидание 🌹")
-        else:
-            await say("🌹 Куда пойдёте на свидание? Платит тот, кто выбирает место.", None, date_kb(me.id))
+        text, kb = date_prompt(row, me.id)
+        await say(text, None, kb)
         return True
 
     if clean in LIST_WORDS:
@@ -429,6 +455,11 @@ async def on_rel_btn(update, context):
         return await q.answer()
     kind = p[1]
     uid = int(p[-1]) if p[-1].isdigit() else 0
+    if kind == "shared":
+        uid = q.from_user.id
+        if len(p) != 4 or p[3] not in ("profile", "date"):
+            return await q.answer()
+        kind = p[3]
     if q.from_user.id != uid:
         return await q.answer("Это кнопка для другого человека 🙂", show_alert=True)
     chat = q.message.chat.id
@@ -446,13 +477,20 @@ async def on_rel_btn(update, context):
     if kind in ("yes", "no"):
         touch(q.from_user)
         tok = int(p[2]) if len(p) == 4 and p[2].isdigit() else -1
-        ok = await rel_answer(bot, chat, uid, kind == "yes", mid, tok)
-        await q.answer("Готово" if ok else "Предложение уже неактуально")
+        pr = db.execute("SELECT created FROM proposals WHERE to_id=?", (uid,)).fetchone()
+        if not pr or int(pr["created"]) != tok:
+            return await q.answer("Предложение уже неактуально")
+        await q.answer()
+        await rel_answer(bot, chat, uid, kind == "yes", mid, tok)
         return await drop_markup()
     if kind == "leave":
+        row = pair_of(uid)
+        if (chat not in ALLOWED or len(p) != 5 or not row or str(row["id"]) != p[2]
+                or str(int(bool(row["married_at"]))) != p[3]):
+            return await q.answer("Подтверждение устарело. Напиши «расстаться» заново.", show_alert=True)
         await q.answer()
         await drop_markup()
-        return await rel_leave_do(bot, chat, uid, mid)
+        return await rel_leave_do(bot, chat, uid, mid, expected=(p[2],p[3]))
     if kind == "cancel":
         await q.answer("Отменено")
         return await drop_markup()
@@ -489,11 +527,19 @@ async def on_rel_btn(update, context):
             return await q.answer("Открой историю заново через «отн».", show_alert=True)
         await q.answer()
         return await _show_history(update, row, uid, p[3], int(p[4]), edit=True)
-    if kind in ("open", "table", "profile", "history", "refresh"):
+    if kind in ("open", "table", "profile", "history", "refresh", "family", "house", "date"):
         if (chat not in ALLOWED or len(p) != (5 if kind=="table" else 4)
                 or p[2] != str(row["id"])):
             return await q.answer("Открой актуальную карточку командой «отн».", show_alert=True)
         await q.answer()
+        if kind == "date":
+            text, kb = date_prompt(row, uid)
+            return await reply(update, text, reply_markup=kb)
+        if kind == "family":
+            text, kb = family_info(row, uid)
+            return await reply(update, text, reply_markup=kb)
+        if kind == "house":
+            return await life_houses(shim, context)
         if kind == "history":
             return await _show_history(update, row, uid)
         if kind == "profile":
