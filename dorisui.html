@@ -1,0 +1,97 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Дорисуй · Clavabit</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#f5f4ff;background:radial-gradient(ellipse at 12% 0%,#312453,transparent 52%),radial-gradient(ellipse at 95% 100%,#1b2549,transparent 55%),#100f1c;min-height:100vh;font:16px system-ui,sans-serif}main{max-width:1180px;padding:24px;margin:auto}header,.row,nav,footer{display:flex;align-items:center;gap:12px}header{margin-bottom:26px}b{font-weight:750}.end{margin-left:auto}button,select,input{font:inherit;color:inherit;border:1px solid #ffffff19;border-radius:14px;background:#ffffff09;padding:11px 15px;cursor:pointer}button:hover{background:#ffffff18}button:disabled{opacity:.42;cursor:default}select,option{background:#29253d}input{min-width:0;cursor:text}small,.muted{color:#bab6d0;font-size:14px}.logo{letter-spacing:-1px;font-size:23px}.logo i{color:#b79aff;font-weight:1000;margin-right:8px}h1{font-size:clamp(25px,3vw,34px);letter-spacing:-1px;margin:0}h2{font-size:19px;margin:0}.grid{display:grid;grid-template-columns: minmax(0,1fr) 324px;gap:18px}article,aside,dialog{background:linear-gradient(145deg,#ffffff0d,#ffffff03),#191829c9;border:1px solid #ffffff20;border-radius:26px;padding:20px;box-shadow:0 12px 50px #0002;backdrop-filter:blur(24px)}.time{font-size:22px;font-weight:bold;color:#d6c1ff;font-variant-numeric:tabular-nums}.stage{position:relative;margin:16px 0}canvas{display:block;width:100%;background:radial-gradient(#dcd9e4 1px,transparent 1px) 0 0/19px 19px,#faf9ff;border-radius:18px;touch-action:none;cursor:crosshair}.tag{position:absolute;top:10px;left:10px;border-radius:12px;background:#eae5ff;color:#4b358c;padding:7px 12px;pointer-events:none;font-size:14px;font-weight:650}nav{gap:9px;flex-wrap:wrap}nav button{padding:7px;line-height:0}svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}.on{background:#7057b8;outline:2px solid #bfacff}#palette{display:flex;gap:9px;align-items:center}#palette button{height:28px;width:28px;border-radius:50%;border:2px solid #ffffff28}#palette .on{outline-offset:2px}input[type=range]{width:82px;padding:0;accent-color:#bca2ff;cursor:pointer}footer{margin-top:20px;border-top:1px solid #ffffff15;padding-top:16px}.primary,.primary:hover{background:#bca2ff;color:#1c1138;font-weight:750}.primary:hover{filter:brightness(1.09)}aside{display:flex;flex-direction:column;gap:13px}.av{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;font-weight:700;color:#181527;background:#b9a2ff}.player{font-size:15px}.player strong{font-size:14px;color:#cebaff;margin-left:auto}#players{display:grid;gap:10px;max-height:210px;overflow:auto}.chat{border-top:1px solid #ffffff1a;padding-top:18px;margin-top:4px}#messages{height:205px;overflow:auto;flex:1 0 170px;max-height:300px}p{line-height:1.45;margin:8px 0}#messages p{background:#ffffff0b;border-radius:14px 14px 14px 3px;padding:9px 13px;width:fit-content;overflow-wrap:anywhere;font-size:15px}#messages b{color:#a6d9fc;display:block;font-size:13px}form input{flex:1;width:90px}dialog{color:white;background:#211e35;width:min(420px,94%)}dialog::backdrop{background:#090719b5;backdrop-filter:blur(6px)}label{display:grid;gap:7px;margin:15px 0}dialog button{margin-top:8px}#options{display:grid;gap:6px}.hide,[hidden]{display:none!important}.sub{color:#c3bdd5;font-size:14px;margin-top:4px}#notice{color:#95e9cf;font-size:14px}
+@media(max-width:890px){.grid{grid-template-columns:1fr}main{padding:14px;max-width:730px}article,aside{padding:14px}header{margin-bottom:15px;gap:7px}button{padding:10px}.logo{font-size:20px}.desktop{display:none}#palette{order:-1;width:100%;justify-content:space-between;margin-bottom:5px}input[type=range]{flex:1}footer{gap:6px}footer button{font-size:14px}.row{gap:8px}.tag{font-size:12px;padding:4px 8px}#messages{max-height:200px}.time{font-size:19px}}
+</style>
+<main><header><b class="logo"><i>///</i>clavabit</b><small class="desktop">Мини-игры</small><small class="end">Топ художников · в чате</small></header><div class="grid"><article><div class="row"><div><h1>Дорисуй</h1><div id="info" class="sub"></div></div><div class="end"><div class="time" id="time">01:00</div><small id="turn"></small></div></div>
+<button id="swap" style="margin-top:12px;color:#d9caff">Сменить слово</button><div id="options" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:8px"></div><div class="stage"><canvas id="board" width="1200" height="744"></canvas><div class="tag" id="secret"></div></div>
+<nav><button id="pen" class="on" aria-label="Кисть"><svg viewBox="0 0 24 24"><path d="M9 15 19 3q4-1 2 3L12 17M9 15q-4-1-4 3l-2 3q10 1 9-4Z"/></svg></button><button id="rub" aria-label="Ластик"><svg viewBox="0 0 24 24"><path d="m3 14 11-11 8 8-10 10H9Zm5-5 8 8m-6 4h12"/></svg></button><input id="size" aria-label="Толщина" type="range" min="3" max="48" value="10"><div id="palette"></div><button id="undo" class="end" aria-label="Отменить"><svg viewBox="0 0 24 24"><path d="M4 10h10q7 0 7 6t-7 5M4 10l6 6M4 10l6-6"/></svg></button><button id="clear" aria-label="Стереть свой ход"><svg viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg></button></nav>
+<footer><div><b id="artist"></b><div id="hint" class="sub"></div></div><button class="primary end" id="pass">Передать ход</button></footer></article>
+<aside><div class="row"><h2>Игроки</h2><small class="end" id="num"></small></div><div id="players"></div><div class="chat"><b>Ответы в Telegram</b><p class="muted">Пиши догадки в группу. Первый художник знает слово, остальные продолжают рисунок вслепую.</p></div></aside></div></main><script>
+const $=id=>document.getElementById(id), c=$('board'),x=c.getContext('2d'),colors=['#26213f','#9661ff','#478aff','#26bea2','#ffbc39','#ff7365','#ff74b4','#ffffff']
+let ink=colors[0],eraser=false,active=null,lines=[],base=[],state=null,busy=false,dirty=false,action=null,dead=false
+const key=location.hash.slice(1)
+function tool(e){eraser=e;$('rub').classList.toggle('on',e);$('pen').classList.toggle('on',!e)}
+$('pen').onclick=()=>tool(false);$('rub').onclick=()=>tool(true)
+colors.forEach((v,i)=>{let b=document.createElement('button');b.style.background=v;b.ariaLabel=['Чёрный','Фиолетовый','Синий','Зелёный','Жёлтый','Красный','Розовый','Белый'][i];b.onclick=()=>{tool(false);ink=v;for(let u of $('palette').children)u.classList.toggle('on',u===b)};$('palette').append(b);if(!i)b.click()})
+function pos(e){let r=c.getBoundingClientRect();return [(e.clientX-r.left)*1200/r.width,(e.clientY-r.top)*744/r.height]}
+
+function stroke([color,w,...xy]){
+ x.lineWidth=w;x.lineJoin=x.lineCap='round';x.strokeStyle=colors[color]||colors[0]
+ x.globalCompositeOperation=color===8?'destination-out':'source-over'
+ x.beginPath();x.moveTo(xy[0],xy[1]);for(let i=2;i<xy.length;i+=2)x.lineTo(xy[i],xy[i+1])
+ if(xy.length===2)x.lineTo(xy[0]+.01,xy[1]);x.stroke()
+}
+function repaint(){x.clearRect(0,0,1200,744);base.forEach(stroke);lines.forEach(stroke)}
+function writable(){return state?.edit&&!dead&&!state.pending&&state.left>0&&!action}
+function point(e){return pos(e).map((v,i)=>Math.max(0,Math.min(i?744:1200,Math.round(v))))}
+function lock(){$('swap').hidden=true;$('options').hidden=true}
+c.onpointerdown=e=>{
+ if(!writable()||active)return
+ if(lines.length>=400||lines.reduce((n,l)=>n+l.length,0)>15990){$('hint').textContent='Лимит штрихов. Передай ход';return}
+ c.setPointerCapture(e.pointerId);lock()
+ active={id:e.pointerId,line:[eraser?8:colors.indexOf(ink),+$('size').value,...point(e)],room:16000-lines.reduce((n,l)=>n+l.length,0)}
+ lines.push(active.line);stroke(active.line);dirty=true
+}
+c.onpointermove=e=>{
+ if(!writable()||active?.id!==e.pointerId)return
+ let l=active.line,[a,b]=point(e)
+ if(l.length+2>active.room||Math.hypot(l.at(-2)-a,l.at(-1)-b)<3)return
+ l.push(a,b);stroke([l[0],l[1],...l.slice(-4)]);dirty=true
+}
+c.onlostpointercapture=()=>{active=null;sync()}
+$('undo').onclick=()=>{if(writable()&&lines.length){lines.pop();dirty=true;repaint();sync()}}
+$('clear').onclick=()=>{if(writable()){lines=[];dirty=true;repaint();sync()}}
+function act(op,word){if(writable()){action={op,word};sync()}}
+$('swap').onclick=()=>act('roll')
+$('pass').onclick=()=>act('pass')
+function show(s){
+ let prev=state;state=s
+ if(s.base&&!dirty){base=s.base;lines=s.lines;repaint()}
+ if(s.pending&&s.edit){end('Ход передан. Вернись в группу.');return}
+ if(!prev||prev.i!==s.i){
+  $('info').textContent=s.mode+' · '+s.theme
+  $('turn').textContent='Ход '+(s.i+1)+'/'+s.players.length
+  $('num').textContent=s.players.length+' / 15'
+  $('artist').textContent=s.players[s.i]+' рисует'
+  $('players').replaceChildren()
+  s.players.forEach((v,i)=>{let r=document.createElement('div');r.className='row player';r.textContent=(s.i===i?'✏️ ':'')+v;$('players').append(r)})
+  document.querySelector('nav').hidden=$('pass').hidden=!s.edit
+  c.style.touchAction=s.edit?'none':'auto'
+  $('pass').textContent=s.i+1===s.players.length?'Завершить':'Передать ход'
+ }
+ $('time').textContent=s.left===60?'01:00':'00:'+String(s.left).padStart(2,'0')
+ $('hint').textContent=s.edit?'Рисунок сохраняется автоматически':'Угадывай в группе Telegram'
+ $('secret').textContent=s.word?'Твоё слово · '+s.word:s.edit?'Продолжи рисунок':'Зритель'
+ lock()
+ if(s.word&&!s.locked&&!lines.length&&!dirty){
+  $('swap').hidden=false;$('swap').textContent=s.choices.length>1?'Ещё три слова':'Сменить слово'
+  if(s.choices.length>1){
+   $('options').hidden=false
+   if(!prev||prev.rev!==s.rev){
+    $('options').replaceChildren()
+    for(let w of s.choices){let b=document.createElement('button');b.style.padding="8px 2px";b.style.fontSize="14px";b.textContent=w;b.className=w===s.word?'primary':'';b.onclick=()=>act('choose',w);$('options').append(b)}
+   }
+  }
+ }
+}
+function end(t){dead=true;lock();$('hint').textContent=t;$('artist').textContent='Дорисуй';$('time').textContent='';$('pass').hidden=document.querySelector('nav').hidden=true}
+async function sync(){
+ if(dead||busy)return
+ busy=true
+ let payload=dirty?{op:'save',lines}:action
+ if(payload?.op==='save')dirty=false
+ try{
+  let r=await fetch('/dorisui/state?rev='+(state?.rev??-1),{method:payload?'POST':'GET',headers:{'X-Game':key,'Content-Type':'application/json'},body:payload?JSON.stringify({...payload,rev:state.rev}):undefined,signal:AbortSignal.timeout(6000)})
+  if(r.status===410||r.status===403)return end('Ход или игра завершены. Вернись в группу.')
+  if(r.status===409){action=null;state=null;active=null;dirty=false;return}
+  if(!r.ok)throw Error()
+  let s=await r.json()
+  if(payload===action)action=null
+  show(s)
+ }catch(e){if(payload?.op==='save')dirty=true;$('hint').textContent='Восстанавливаем связь…'}
+ finally{busy=false;if(action&&!dead)setTimeout(sync,300)}
+}
+lock();$('pass').hidden=document.querySelector('nav').hidden=true
+$('hint').textContent='Подключение…';sync();setInterval(sync,800)
+</script></html>

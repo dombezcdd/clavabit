@@ -248,6 +248,9 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     if await run_mod_shortcut(update, context, text):
         return
+    from handlers.dorisui import handle as handle_dorisui
+    if await handle_dorisui(update, context, low):
+        return
     if low.startswith(("славчан","slavchan","ckfdxfy")) or msg.reply_to_message:
         if await handle_slavchan(update, context, text):
             return

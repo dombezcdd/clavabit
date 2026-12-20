@@ -13,6 +13,9 @@ async def cmd_start(update, context):
     if private and args and (args[0] == "exchange" or args[0].startswith("exchange_")):
         from handlers.finance import exchange_private
         return await exchange_private(update, context, args[0].partition("_")[2])
+    if private and args and args[0].startswith("doi_"):
+        from handlers.dorisui import private as draw_private
+        return await draw_private(update, args[0][4:])
     if private and args and args[0].startswith("party_"):
         from handlers.party import private_card
         return await private_card(update, context, args[0][6:])

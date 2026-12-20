@@ -118,6 +118,8 @@ async def post_init(app):
     # post_init вызывается до Application.start(). Запускаем небольшой
     # supervisor, который дождётся app.running и только затем включит scheduler.
     # Это совместимо с python-telegram-bot 22.x: у ApplicationBuilder нет post_start.
+    from handlers.dorisui import watch as art_watch
+    app.bot_data["art_clock"] = asyncio.create_task(art_watch(app), name="dorisui")
     from handlers.party import watch
     app.bot_data["party_clock"] = asyncio.create_task(watch(app), name="party-clock")
     app.bot_data["scheduler_supervisor"] = asyncio.create_task(
@@ -138,7 +140,7 @@ async def _start_scheduler_when_running(app):
 
 async def post_stop(app):
     # Останавливаем и supervisor, и сам scheduler до закрытия event loop.
-    for key in ("scheduler_task", "scheduler_supervisor", "party_clock"):
+    for key in ("scheduler_task", "scheduler_supervisor", "party_clock", "art_clock"):
         task = app.bot_data.pop(key, None)
         if task is not None and not task.done():
             task.cancel()
@@ -170,6 +172,8 @@ def main():
     from handlers.reputation import on_vote
     app.add_handler(CallbackQueryHandler(on_vote, pattern=r"^rv:"))
     app.add_handler(CallbackQueryHandler(on_hub, pattern=r"^hub:"))
+    from handlers.dorisui import button as art_button
+    app.add_handler(CallbackQueryHandler(art_button, pattern=r"^doi:"))
     from handlers.party import button as party_button
     app.add_handler(CallbackQueryHandler(party_button, pattern=r"^party:"))
     app.add_handler(CommandHandler("settings", cmd_settings))
