@@ -66,6 +66,8 @@ for _stream in (sys.stdout, sys.stderr):   # line_buffering: строки сра
 async def post_init(app):
     from services.business import init_business
     init_business()
+    from services.nft_library import setup as setup_nft
+    setup_nft()
     from services.community import setup as setup_community
     setup_community()
     from services.reputation import setup as setup_reputation
@@ -172,6 +174,8 @@ def main():
     from handlers.reputation import on_vote
     app.add_handler(CallbackQueryHandler(on_vote, pattern=r"^rv:"))
     app.add_handler(CallbackQueryHandler(on_hub, pattern=r"^hub:"))
+    from handlers.nft import nft_button
+    app.add_handler(CallbackQueryHandler(nft_button, pattern=r"^nft:"))
     from handlers.dorisui import button as art_button
     app.add_handler(CallbackQueryHandler(art_button, pattern=r"^doi:"))
     from handlers.party import button as party_button

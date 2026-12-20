@@ -128,8 +128,8 @@ def _patch(name, field):
                 except BadRequest as ex:
                     if not any(k in str(ex).lower() for k in ("emoji", "entit", "premium", "sticker", "parse", "custom", "too long")):
                         raise
-                    if name == "send_photo":
-                        photo = kw.get("photo", a[1] if len(a)>1 else None)
+                    if name in ("send_photo", "send_animation"):
+                        photo = kw.get(name[5:], a[1] if len(a)>1 else None)
                         if getattr(photo, "seekable", lambda: False)():
                             photo.seek(0)
         return await fn(self, *a, **kw)
@@ -168,6 +168,12 @@ async def setup(bot):
                 THEMES[topic][glyph] = cid
                 THEMES[topic][glyph.rstrip("\ufe0f")] = cid
         log.info("Эмодзи %s · %d", name, len(packs[name]))
+    nft = {**THEMES["news"], **THEMES["love"], **THEMES["work"]}
+    for glyph, alternatives in {"🎁": "🎀💝💎", "🎨": "🖌🖼✨", "🌌": "🌃🌠✨", "💎": "💠🔹✨", "⭐": "🌟✨"}.items():
+        cid = next((nft[c] for c in glyph+alternatives if c in nft), None)
+        if cid:
+            nft[glyph] = cid
+    THEMES["nft"] = nft
     if (MAP or any(THEMES.values()) or dict(_work_icons())) and not _orig:
         for name, field in (("send_message", "text"), ("edit_message_text", "text"), ("send_photo", "caption"),
                             ("send_animation", "caption"), ("edit_message_caption", "caption")):
