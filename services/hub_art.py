@@ -60,15 +60,17 @@ def reputation(net, up, down, people, background):
     return jpeg(im)
 
 
-def contest(count, end, background):
+def contest(count, end, bears, background):
     im, draw, label = _canvas(background)
-    heading(label, "Раздача   /   48 часов")
+    heading(label, "Активность   /   48 часов")
+    goal = 300 if not bears else 600
     label(50, 237, number(count), 108, 612, WHITE, "ExtraBold")
     label(58, 301, "сообщений учтено", 29, 511, GRAY, "Regular")
-    label(58, 411, "Ты участвуешь" if count>=200 else "До участия", 25, 490, MINT if count>=200 else WHITE)
-    label(941,411, f"{count} / 200" if count < 200 else "Порог пройден",24,325,WHITE,"Bold","rs")
-    progress_bar(draw,min(1,count/200))
-    _stats(label,[("От 200","Мишка"),("От 500","Роза"),("Итоги · МСК",end)])
+    title = "Цель достигнута" if count >= goal else ("До второго мишки" if bears else "До мишки")
+    label(58, 411, title, 25, 490, MINT if count >= goal else WHITE)
+    label(941, 411, f"{min(count, goal)} / {goal}", 24, 325, WHITE, "Bold", "rs")
+    progress_bar(draw, min(1, count / goal))
+    _stats(label, [("Осталось", number(max(0, goal-count))), ("Мишки", f"{bears} из 2"), ("До · МСК", end)])
     return jpeg(im)
 
 

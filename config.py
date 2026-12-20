@@ -65,4 +65,4 @@ MONO_TURN_TIMEOUT = 120    # секунд на ход, потом бот сам 
 MONO_IDLE_END = 1200       # секунд без действий людей: игра закрывается
 
 EXCHANGE_URL = os.getenv("EXCHANGE_URL", "https://dombezcdd.github.io/clavabit/exchange.html")
-BOT_VERSION = 227
+BOT_VERSION = 228

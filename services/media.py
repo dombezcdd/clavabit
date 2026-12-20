@@ -10,6 +10,27 @@ from config import BASE, HTML, NOPREV, RP_DIR
 from database.db import db
 
 
+from telegram.error import BadRequest
+
+APPROVED_GIFS = {
+    "hug": [
+        "https://media1.tenor.com/m/IQSTvUuYTNIAAAAC/anime-hug.gif",
+        "https://media1.tenor.com/m/rmbT2qwnn9QAAAAd/anime-hug.gif"
+    ],
+    "highfive": [
+        "https://media1.tenor.com/m/ia0eAUSTgHAAAAAC/high-five-high5.gif",
+        "https://media1.tenor.com/m/JBBZ9mQntx8AAAAC/anime-high-five.gif"
+    ],
+    "wave": [
+        "https://media1.tenor.com/m/txLMlBK8DZEAAAAC/anime-wave.gif",
+        "https://media1.tenor.com/m/M2aQEaLWqX4AAAAC/wave-anime.gif"
+    ],
+    "thumbsup": [
+        "https://media1.tenor.com/m/a1yX_PyasWYAAAAC/thumbs-up-thumb-up.gif",
+        "https://media1.tenor.com/m/YxMu9Eph_xcAAAAC/anime-thumbs-up.gif"
+    ]
+}
+_animation_ids = {}
 _rp_cats = None
 
 
@@ -101,6 +122,16 @@ async def send_with_pic(bot, chat_id, text, actions, reply_to=None, api_cat=None
                     return await send("animation" if ext in (".gif", ".mp4") else "photo", f)
             except Exception as e:
                 print("Файл из rp не отправился:", p, repr(e)[:150])
+    choices = APPROVED_GIFS.get(api_cat, ())
+    for url in random.sample(choices, len(choices)):
+        try:
+            result = await send("animation", _animation_ids.get(url, url))
+        except BadRequest:
+            _animation_ids.pop(url, None)
+            continue
+        if getattr(result, "animation", None):
+            _animation_ids[url] = result.animation.file_id
+        return result
     if gif_query:
         url = await giphy_url(gif_query)
         if url:

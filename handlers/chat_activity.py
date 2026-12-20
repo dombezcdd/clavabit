@@ -1,6 +1,7 @@
 """Команды для общения, подведение итогов и карточка раздачи."""
 import asyncio
-import json
+from database.state import state_get
+from config import OWNER_ID
 import random
 import time
 
@@ -55,24 +56,37 @@ def _demo(chat):
 
 
 def _rules(chat, start):
-    return (_demo(chat) + "🎁 <b>Раздача за 48 часов</b>\n\n"
-            "Напиши от 200 сообщений за два дня. Бот случайно выберет до двух победителей.\n\n"
-            "🧸 От 200 до 499 сообщений · мишка\n🌹 От 500 сообщений · роза\n\n"
-            "Шансы у всех равны. Флуд и повторы не считаются.\n\n"
-            f"Итоги {activity.finish_time(start)} по Москве.\nЧтобы проверить прогресс, напиши «раздача».")
+    return (_demo(chat) + "🧸 <b>Мишка за общение</b>\n\n"
+            "Каждые 300 сообщений за два дня дают мишку. Максимум один в день по Москве.\n"
+            "Флуд, ссылки и повторы не считаются. Подарки отправляет владелец.\n\n"
+            f"До {activity.finish_time(start)} МСК. Проверь счёт командой «активность».")
 
 
-def _result(row):
-    lines = [_demo(row["chat"]) + f"🎁 <b>Итоги раздачи</b> · {activity.finish_time(row['start'])}",
-             f"\nПрошли порог · {row['eligible']}"]
-    for uid, count in json.loads(row["winners"]):
-        user = urow(uid)
-        lines.append(f"{link(uid, user['name'] if user else str(uid))} · {count} · {activity.prize(count)}")
-    if not row["eligible"]:
-        lines.append("Никто не набрал 200 сообщений.")
-    elif row["chat"] == CHAT_ID:
-        lines.append("Подарки вручит владелец чата.")
-    return "\n".join(lines)
+async def _deliver(bot, quiet):
+    owner = OWNER_ID or state_get("owner_id")
+    for field, target in (("chat_sent", CHAT_ID), ("owner_sent", owner)):
+        if not target:
+            continue
+        rows = db.execute(f"SELECT rowid, * FROM activity_bears WHERE chat=? AND {field}=0 "
+                          "ORDER BY start, rowid LIMIT 5", (CHAT_ID,)).fetchall()
+        for row in rows:
+            uid = row["uid"]
+            user = urow(uid)
+            who = link(uid, user["name"] if user else str(uid))
+            count = row["tier"] * activity.ENTRY
+            text = (f"🧸 {who}, поздравляем! За {count} сообщений тебе полагается "
+                    + ("второй мишка!" if row["tier"] == 2 else "мишка!")
+                    + "\n\nПодарок отправит владелец.")
+            if field == "owner_sent":
+                text = (f"🧸 <b>Отправь мишку</b>\n\n{who} · ID <code>{uid}</code>\n"
+                        f"{count} сообщений · {row['day']} МСК\nЗаявка №{row['rowid']}")
+            try:
+                await bot.send_message(int(target), text, parse_mode=HTML, disable_notification=quiet)
+            except Exception:
+                log.exception("Не отправлено уведомление о мишке %s", row["rowid"])
+                break
+            with db:
+                db.execute(f"UPDATE activity_bears SET {field}=1 WHERE rowid=?", (row["rowid"],))
 
 
 @themed("news")
@@ -114,22 +128,12 @@ async def activity_tick(bot):
     start = activity.cycle(CHAT_ID, ts)
     n = now()
     quiet = QUIET_HOURS[0] <= n.hour < QUIET_HOURS[1]
-    row = db.execute("SELECT * FROM activity_results WHERE chat=? AND sent=0 ORDER BY start LIMIT 1",
-                     (CHAT_ID,)).fetchone()
+    activity.reconcile(CHAT_ID, start, ts)
+    await _deliver(bot, quiet)
     slot = (ts - start) // activity.REPORT
     previous = db.execute("SELECT report FROM activity_cycles WHERE chat=?", (CHAT_ID,)).fetchone()[0]
-    if row:
-        await bot.send_message(CHAT_ID, _result(row) + "\n\n" + _rules(CHAT_ID, start),
-                               parse_mode=HTML, disable_notification=quiet)
-        with db:
-            db.execute("UPDATE activity_results SET sent=1 WHERE chat=? AND start=?", (CHAT_ID, row["start"]))
-            db.execute("UPDATE activity_cycles SET report=? WHERE chat=?", (slot, CHAT_ID))
-    elif not quiet and slot > previous:
+    if not quiet and slot > previous:
         msg = _rules(CHAT_ID, start)
-        if previous >= 0:
-            users, ready = activity.totals(CHAT_ID)
-            msg = (f"🎁 <b>Раздача</b> · прошли порог {ready} из {users} участников.\n"
-                   f"Итоги {activity.finish_time(start)} по Москве.\n\nПроверь прогресс командой «раздача».")
         await bot.send_message(CHAT_ID, msg, parse_mode=HTML)
         with db:
             db.execute("UPDATE activity_cycles SET report=? WHERE chat=?", (slot, CHAT_ID))
@@ -141,18 +145,23 @@ async def activity_tick(bot):
 @themed("news")
 async def handle_activity(update, context, low):
     me, msg, chat = update.effective_user, update.effective_message, update.effective_chat.id
-    if low == "раздача":
-        start = activity.cycle(chat, int(time.time()))
+    if low in ("активность", "раздача", "итоги раздачи", "раздача итоги"):
+        ts = int(time.time())
+        start = activity.cycle(chat, ts)
         count = activity.progress(chat, me.id)
-        caption = (_rules(chat, start) + f"\n{link(me.id, disp(me))} · учтено {count}. " +
-                   (f"До участия ещё {activity.ENTRY-count}." if count < activity.ENTRY else "Ты участвуешь!"))
+        bears = activity.earned(chat, start, me.id)
+        goal = min(2, bears + 1) * activity.ENTRY
+        if low in ("итоги раздачи", "раздача итоги"):
+            users, ready = activity.totals(chat)
+            await reply(update, _demo(chat) + f"🧸 Цель выполнили {ready} из {users} участников.\n"
+                        f"Цикл завершится {activity.finish_time(start)} МСК.")
+            return True
+        status = (f"Осталось сообщений · {goal-count}" if count < goal else
+                  "Обе цели выполнены!" if bears == 2 else "Цель достигнута! Действует дневной лимит.")
+        caption = (f"{link(me.id, disp(me))} · {count} сообщений\n{status}\n\n" + _rules(chat, start))
         from handlers.flow_ui import present
         from services.hub_art import contest
-        await present(update, caption, render=contest, args=(count, activity.finish_time(start)))
-    elif low in ("итоги раздачи", "раздача итоги"):
-        row = db.execute("SELECT * FROM activity_results WHERE chat=? ORDER BY start DESC LIMIT 1",
-                         (chat,)).fetchone()
-        await reply(update, _result(row) if row else "Первая раздача ещё идёт.")
+        await present(update, caption, render=contest, args=(count, activity.finish_time(start), bears))
     elif low == "битва мнений":
         day = today()
         key = f"opinion_{chat}"
