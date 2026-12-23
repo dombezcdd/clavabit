@@ -2,7 +2,6 @@
 import asyncio
 from database.state import state_get
 from config import OWNER_ID
-import random
 import time
 
 from core.emoji_scope import themed
@@ -15,40 +14,10 @@ from core.utils import disp, esc, link, now, today, urow
 from database.db import db
 
 from services import chat_activity as activity
+from services.chat_prompts import OPINIONS, PROMPTS
+from services.prompt_rotation import deliver
 
 _render = asyncio.Semaphore(1)
-TOPICS = (
-    ("Что делает игру интереснее?", "Сильный сюжет", "Свобода действий"),
-    ("Что лучше для общения?", "Голосовые", "Текст"),
-    ("Как смотреть сериал?", "По серии в неделю", "Весь сезон сразу"),
-    ("Куда поехать с друзьями?", "В горы", "К морю"),
-    ("Кто сильнее в мафии?", "Тот, кто молчит", "Тот, кто ведёт обсуждение"),
-    ("Что стоит вернуть?", "Старые игры", "Старые мемы"),
-    ("Фильмы лучше смотреть…", "С субтитрами", "С озвучкой"),
-    ("Что ценнее в команде?", "Точный план", "Импровизация"),
-)
-PROMPTS = {
-    "truth": (
-        "Какое твоё мнение изменилось за последний год?",
-        "Какая песня тебе нравится, хотя друзья её не понимают?",
-        "Какой вымышленный мир ты выберешь для жизни?",
-        "Какую игру ты хотел бы пройти заново с чистой памятью?",
-        "Какой мем у тебя ассоциируется с этим чатом?",
-        "Какой навык ты хотел бы освоить за день?",
-        "Какая привычка делает твой день лучше?",
-        "Когда тебе в последний раз удалось кого-то рассмешить?",
-    ),
-    "dare": (
-        "Опиши любимый фильм тремя эмодзи. Пусть чат угадает.",
-        "Придумай название сериала про наш чат.",
-        "Напиши прогноз погоды для выдуманной планеты.",
-        "Объясни слово «интернет», как будто ты из Средневековья.",
-        "Придумай персонажу мафии нелепое алиби.",
-        "Составь короткую загадку про предмет рядом с тобой.",
-        "Придумай название для команды из трёх котов.",
-        "Опиши свой день одной строчкой в рифму.",
-    ),
-}
 
 
 def _demo(chat):
@@ -163,15 +132,14 @@ async def handle_activity(update, context, low):
         from services.hub_art import contest
         await present(update, caption, render=contest, args=(count, activity.finish_time(start), bears))
     elif low == "битва мнений":
-        day = today()
-        key = f"opinion_{chat}"
-        from database.state import state_get, state_set
-        if state_get(key) == day:
-            await reply(update, "Сегодняшняя битва уже началась. Новая тема будет завтра.")
-        else:
-            question, a, b = TOPICS[now().date().toordinal() % len(TOPICS)]
+        async def send_poll(topic):
+            question, a, b = topic
             await context.bot.send_poll(chat, question, [a, b], is_anonymous=True)
-            state_set(key, day)
+
+        posted = await deliver("opinion", chat, OPINIONS, send_poll, day=today(),
+                               legacy_key=f"opinion_{chat}")
+        if not posted:
+            await reply(update, "сегодня уже спорим) следующий опрос завтра")
     elif low in ("цитата дня", "цитата"):
         target = msg.reply_to_message
         author = target.from_user if target else None
@@ -204,6 +172,8 @@ async def on_talk_btn(update, context):
         return await q.answer("Начни свою игру командой «правда или действие».")
     await q.answer()
     label = "Правда" if parts[2] == "truth" else "Действие"
-    prompt = random.choice(PROMPTS[parts[2]])
-    await q.edit_message_text(f"{link(q.from_user.id, disp(q.from_user))} · <b>{label}</b>\n{esc(prompt)}",
-                              parse_mode=HTML)
+    async def show_prompt(prompt):
+        await q.edit_message_text(
+            f"{link(q.from_user.id, disp(q.from_user))} · <b>{label}</b>\n\n{esc(prompt)}",
+            parse_mode=HTML)
+    await deliver(parts[2], q.message.chat_id, PROMPTS[parts[2]], show_prompt)

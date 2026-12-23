@@ -8,7 +8,7 @@ import time
 
 from core.utils import today, urow
 from database.db import db
-from database.state import state_get, state_set
+from database.state import state_get
 
 # ---------- налоги и лимит на подарки ----------
 SALARY_TAX = 0.05          # налог на зарплату
@@ -101,44 +101,54 @@ def history(sym, n=HIST_KEEP):
     return [r["price"] for r in reversed(rows)]
 
 
+def _market_state(key, value):
+    # state_set commits immediately. These values belong to the same transaction as the quotes.
+    db.execute("INSERT INTO state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+               (key, str(value)))
+
+
 def _activity_bias():
-    """+/- от активности чата за последние полчаса относительно обычной."""
+    """Отклонение числа сообщений от среднего за интервал."""
     total = db.execute("SELECT COALESCE(SUM(total),0) FROM users").fetchone()[0]
     last = float(state_get("stk_total") or total)
     avg = float(state_get("stk_avg") or 0)
     delta = max(0, total - last)
-    state_set("stk_total", str(total))
-    bias = 0.0
-    if avg > 0:
-        bias = max(-1.0, min(1.0, (delta - avg) / (avg + 10)))
-    state_set("stk_avg", str(delta if avg == 0 else avg * 0.8 + delta * 0.2))
-    return bias
+    _market_state("stk_total", total)
+    _market_state("stk_avg", delta if avg == 0 else avg * .8 + delta * .2)
+    return max(-1., min(1., (delta-avg)/(avg+10))) if avg else 0.
 
 
 def tick_prices(force=False):
-    """Раз в 45 минут двигает цены. Возвращает список (акция, старая цена, новая цена)."""
-    last = float(state_get("stk_tick") or 0)
-    if not force and time.time() - last < STOCK_TICK_SEC:
+    """Один расчёт за 45 минут. Цена, история и отметка времени сохраняются вместе."""
+    from services.market_prices import next_price
+    from services import market_stories
+    ts = time.time()
+    if not force and ts - float(state_get("stk_tick") or 0) < STOCK_TICK_SEC:
         return []
-    state_set("stk_tick", str(time.time()))
-    act = _activity_bias()
     out = []
-    for s in db.execute("SELECT * FROM stocks").fetchall():
-        # No random windfalls. Demand is bounded and settles once per interval.
-        pressure = market.demand(s["sym"], time.time())
-        cycle = math.sin(time.time()/17000 + sum(map(ord, s["sym"])))
-        ch = (0.045 * (s["base"] - s["price"]) / s["base"] + act * 0.002 * s["sens"]
-              + 0.005 * pressure + cycle * s["vol"] * 0.055)
-        lim = 0.018 if is_meme(s["vol"]) else 0.009
-        ch = max(-lim, min(lim, ch))
-        lo, hi = (0.2, 5) if is_meme(s["vol"]) else (0.4, 3)
-        new = round(min(s["base"] * hi, max(s["base"] * lo, s["price"] * (1 + ch))), 2)
-        db.execute("UPDATE stocks SET prev=?, price=?, updated=? WHERE sym=?", (s["price"], new, time.time(), s["sym"]))
-        db.execute("INSERT INTO stock_hist(sym,ts,price) VALUES(?,?,?)", (s["sym"], time.time(), new))
-        db.execute("DELETE FROM stock_hist WHERE sym=? AND ts<?", (s["sym"], time.time()-604800))
-        out.append((s, s["price"], new))
-    market.report(out)
-    db.commit()
+    with db:
+        _market_state("stk_tick", ts)
+        act = _activity_bias()
+        stocks = db.execute("SELECT * FROM stocks").fetchall()
+        closes = {}
+        for s in stocks:
+            symbol = s["sym"]
+            h = db.execute("SELECT price FROM stock_hist WHERE sym=? ORDER BY ts DESC,rowid DESC LIMIT 1",
+                           (symbol,)).fetchone()
+            close = h["price"] if h else s["price"]
+            closes[symbol] = close
+        story = market_stories.begin(db, ts, closes)
+        for s in stocks:
+            symbol = s["sym"]
+            close = closes[symbol]
+            impact = story.effect(symbol) if story else 0.
+            new = next_price(s, close, ts / STOCK_TICK_SEC, act, market.demand(symbol, ts), impact)
+            db.execute("UPDATE stocks SET prev=?, price=?, updated=? WHERE sym=?", (close, new, ts, symbol))
+            db.execute("INSERT INTO stock_hist(sym,ts,price) VALUES(?,?,?)", (symbol, ts, new))
+            db.execute("DELETE FROM stock_hist WHERE sym=? AND ts<?", (symbol, ts-604800))
+            out.append((s, close, new))
+        market_stories.finish(db, story, {s["sym"]: new for s, _, new in out})
+        market.report(out)
     return out
 
 
@@ -247,9 +257,9 @@ def micro_tick(min_gap=4.0):
         return False
     _last_micro[0] = now_
     for s in db.execute("SELECT * FROM stocks").fetchall():
-        h = db.execute("SELECT price FROM stock_hist WHERE sym=? ORDER BY ts DESC LIMIT 1", (s["sym"],)).fetchone()
+        h = db.execute("SELECT price FROM stock_hist WHERE sym=? ORDER BY ts DESC,rowid DESC LIMIT 1", (s["sym"],)).fetchone()
         anchor = h["price"] if h else s["base"]
-        phase = sum(map(ord, s["sym"]))
+        phase = sum(i * ord(ch) for i, ch in enumerate(s["sym"], 1))
         new = round(anchor * (1 + 0.001 * math.sin(now_ / 45 + phase)), 2)
         db.execute("UPDATE stocks SET price=?, updated=? WHERE sym=?", (new, now_, s["sym"]))
     db.commit()

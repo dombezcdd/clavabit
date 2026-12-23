@@ -32,6 +32,9 @@ SELL_RE = re.compile(r"^продать акци[июя]\s+(\S+)(?:\s+(\d+|все
 async def handle_finance_text(update, context, low, text):
     if update.effective_chat.id not in ALLOWED:
         return False
+    from handlers.city import handle_text as handle_city
+    if await handle_city(update, context, low, text):
+        return True
     me = update.effective_user
     if low in ("бизнес", "мой бизнес"):
         return await _business(update, me, "view")
@@ -267,7 +270,7 @@ async def _send_photo(target, data, caption, reply_markup=None, key=None, **kw):
             except Exception as ex:
                 log.warning("send_photo (%s) попытка %d: %r", key or "без ключа", attempt, ex)
                 # серверная ошибка Telegram/прокси (500, 502) обычно разовая: одна быстрая повторная попытка; таймаут не повторяем
-                if attempt == 1 and isinstance(ex, NetworkError) and not isinstance(ex, TimedOut):
+                if attempt == 1 and isinstance(ex, NetworkError) and not isinstance(ex, (TimedOut, BadRequest)):
                     await asyncio.sleep(1.5)
                     continue
                 break
@@ -276,12 +279,74 @@ async def _send_photo(target, data, caption, reply_markup=None, key=None, **kw):
     return await target.reply_text(caption, parse_mode=HTML, reply_markup=reply_markup)
 
 
+def _direction(price, previous):
+    if not previous or price == previous:
+        return "• 0,00%"
+    pct = (price / previous - 1) * 100
+    return (("▲ " if pct > 0 else "▼ ") + f"{pct:+.2f}%").replace(".", ",")
+
+
+def _story_feed():
+    from services.market_stories import recent, STORIES
+    lines = ["<b>Новости компаний</b> · МСК"]
+    buttons = []
+    for i, story in enumerate(recent(db)):
+        a, b = story.symbols
+        when = datetime.fromtimestamp(story.updated, TZ).strftime("%d.%m %H:%M")
+        label = "Продолжение" if story.branch else "Новая история"
+        text = f"<b>{a} и {b}</b> · {label} · {when}\n"
+        if i == 0 and story.branch:
+            text += esc(STORIES[story.episode][2]) + "\n"
+        text += esc(story.title)
+        text += f"\n{a} {_direction(story.a, story.a0)}   {b} {_direction(story.b, story.b0)}"
+        lines.append(text)
+        buttons.append([InlineKeyboardButton(f"График {s}", callback_data=f"stk:o:{s}:0") for s in (a, b)])
+    if not buttons:
+        for n in market.reports():
+            lines.append(f"{n['sym']} · {_direction(n['after'], n['before'])}")
+        if len(lines) == 1:
+            lines.append("Первая история появится после расчёта цен.")
+    else:
+        lines.append("Изменения с начала каждой истории. Новости вымышлены.")
+    buttons.append([InlineKeyboardButton("Все акции", callback_data="stk:m")])
+    return "\n\n".join(lines), InlineKeyboardMarkup(buttons)
+
+
+def _story_note(symbol):
+    from services.market_stories import recent
+    for i, item in enumerate(recent(db)):
+        if symbol in item.symbols:
+            heading = "Сейчас" if i == 0 else "Ранее"
+            return f"<b>{heading}</b> · {esc(item.title)}\n\n"
+    return ""
+
+
 def _caption():
-    lines = ["📈 <b>Биржа · изменение за последний тик</b>", ""]
-    for s in db.execute("SELECT * FROM stocks ORDER BY rowid"):
-        change = (s["price"]/s["prev"]-1)*100 if s["prev"] else 0
-        lines.append(f"<b>{s['sym']}</b> · {esc(s['name'])}   {s['price']:.2f} ({change:+.1f}%)")
-    lines.append(f"\nСледующий расчёт через {_next_update()} мин · комиссия 4–8%\n"
+    from services.market_stories import recent
+    stocks = db.execute("SELECT * FROM stocks ORDER BY rowid").fetchall()
+    up = sum(s["price"] > s["prev"] for s in stocks)
+    down = sum(s["price"] < s["prev"] for s in stocks)
+    neutral = len(stocks) - up - down
+    lines = ["<b>Биржа · с прошлого расчёта</b>",
+             f"Выросли {up} · Снизились {down} · Без изменений {neutral}", ""]
+    for s in stocks:
+        delta = _direction(s["price"], s["prev"])
+        lines.append(f"<b>{s['sym']}</b> · {esc(s['name'])}   {s['price']:.2f}   {delta}")
+    changed = [s for s in stocks if s["prev"] and s["price"] != s["prev"]]
+    if changed:
+        by_change = lambda r: r["price"]/r["prev"]
+        leaders = []
+        if up:
+            s = max(changed, key=by_change)
+            leaders.append(f"{s['sym']} {_direction(s['price'], s['prev'])}")
+        if down:
+            s = min(changed, key=by_change)
+            leaders.append(f"{s['sym']} {_direction(s['price'], s['prev'])}")
+        lines.append("\n<b>Лидеры</b> · " + "   ".join(leaders))
+    story = recent(db, 1)
+    if story:
+        lines.append("\n<b>В центре внимания</b>\n" + esc(story[0].title))
+    lines.append(f"\nСледующий расчёт через {_next_update()} мин · комиссия от 4 до 8%\n"
                  f"До {STOCK_DAY_LIMIT} монет в сутки и {STOCK_MAX_QTY} акций одной компании.")
     return "\n".join(lines)
 
@@ -291,6 +356,10 @@ def _personal(username, sym=""):
     B = InlineKeyboardButton
     return [[B("Портфель", url=url), B("История", url=url+"_history"),
              B("Новости", callback_data="stk:news")],
+            [B("Газета", callback_data="stk:city:open:paper"),
+             B("Карта города", callback_data="stk:city:open:map")],
+            [B("Профиль компании" if sym else "Компании", callback_data="stk:city:open:"+(sym or "list")),
+             B("Встречи", callback_data="stk:city:open:press")],
             [B("Открыть Mini App ↗", url=url+("_"+sym if sym else ""))]]
 
 
@@ -299,12 +368,22 @@ async def exchange_private(update, context, target=""):
     msg = update.effective_message
     if update.effective_chat.type != "private":
         return
+    if target.startswith("city_"):
+        from handlers.city import open_private
+        return await open_private(update, context, target[5:])
     if not db.execute("SELECT 1 FROM users WHERE user_id=?", (uid,)).fetchone():
         return await msg.reply_text("Сначала напиши «биржа» в чате Clavabit.")
     init_stocks()
     if target not in {x[0] for x in STOCKS} | {"history"}:
         target = ""
+    from services.market_stories import fragment
     url = EXCHANGE_URL + "#s=" + market.snapshot(uid, STOCKS, STOCK_FEE, target)
+    extra = fragment(db)
+    if len((url + extra).encode("utf-8")) <= 2000:
+        url += extra
+    city_target = "&g=" + context.bot.username
+    if len((url + city_target).encode("utf-8")) <= 2000:
+        url += city_target
     lines = ["<b>Личная биржа</b> · " + now().strftime("%d.%m %H:%M МСК")]
     if target == "history":
         for t in market.trades(uid):
@@ -328,6 +407,8 @@ async def exchange_private(update, context, target=""):
     lines.append("В приложении данные на момент открытия этой карточки. Обнови её после сделки.")
     B = InlineKeyboardButton
     kb = InlineKeyboardMarkup([[B("Открыть Mini App", web_app=WebAppInfo(url=url))],
+                               [B("Карта города", callback_data="stk:city:view:map"),
+                                B("Компании", callback_data="stk:city:view:list")],
                                [B("Обновить", callback_data="stk:refresh:"+target),
                                 B("Портфель" if target=="history" else "История",
                                   callback_data="stk:refresh:" + ("" if target=="history" else "history"))]])
@@ -373,7 +454,10 @@ def _card(s, period=1):
             f"<b>{s['price']:.2f} сК</b>   {change:+.2f}% · {label}\n"
             f"<code>{graph or 'Собираем данные'}</code>\n"
             f"Мин. {min(hist):.2f}   Макс. {max(hist):.2f}\n\n"
-            f"Комиссия 4–8% · зависит от продаж за день\n"
+            f"С прошлого расчёта · {_direction(s['price'], s['prev'])}\n"
+            f"{_story_note(s['sym'])}"
+            f"На цену влияют спрос, новости компании и движение отрасли.\n\n"
+            f"Комиссия от 4 до 8% · зависит от продаж за день\n"
             f"Обновлено в {now():%H:%M} МСК · по доступным данным")
 
 
@@ -393,7 +477,7 @@ def _card_kb(sym, username, period=1):
 
 def _next_update():
     last = float(state_get("stk_tick") or 0)
-    left = max(0, int(last + STOCK_TICK_SEC - time.time()) // 60)
+    left = max(0, (int(last + STOCK_TICK_SEC - time.time()) + 59) // 60)
     return left
 
 
@@ -407,6 +491,12 @@ async def _market(update, context):
 
 async def on_stock_btn(update, context):
     q = update.callback_query
+    if isinstance(q.data, str) and q.data.startswith("stk:city:"):
+        from handlers.city import on_button
+        return await on_button(update, context)
+    if isinstance(q.data, str) and q.data.startswith("stk:desk:"):
+        from services.market_desk import answer
+        return await answer(q, db, CHAT_ID, now())
     if q.message and q.message.chat.type == "private" and q.data.startswith("stk:refresh:"):
         await q.answer()
         return await exchange_private(update, context, q.data.split(":")[-1])
@@ -442,15 +532,7 @@ async def on_stock_btn(update, context):
         return await q.answer(market.awards(me.id), show_alert=True)
     if act == "news":
         await q.answer()
-        lines = ["<b>Новости компаний</b>"]
-        for n in market.reports():
-            delta = (n["after"]/n["before"]-1)*100
-            lines.append(f"{datetime.fromtimestamp(n['ts'], TZ):%d.%m %H:%M} · <b>{n['sym']}</b>\n"
-                         f"Самое сильное изменение за расчёт · {delta:+.2f}%\n"
-                         f"{n['before']/100:.2f} → {n['after']/100:.2f} сК")
-        if len(lines)==1:
-            lines.append("Ждём первый обзор рынка.")
-        return await show("\n\n".join(lines), InlineKeyboardMarkup([[InlineKeyboardButton("Все акции", callback_data="stk:m")]]))
+        return await show(*_story_feed())
     if act == "t":
         rows = db.execute("SELECT i.profit, u.name FROM investors i JOIN users u ON u.user_id=i.user_id "
                           "ORDER BY i.profit DESC LIMIT 5").fetchall()
@@ -570,5 +652,9 @@ async def _top(update):
 
 
 async def stocks_tick(bot):
+    from services.market_posts import publish
     init_stocks()
     tick_prices()
+    await publish(bot, db, CHAT_ID, now(), QUIET_HOURS)
+    from handlers.city import city_tick
+    await city_tick(bot)

@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<title>Clavabit · Город</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#f3f2f7;--mute:#a3a3b6;--lilac:#c4b8ff;--paper:#1a1b22;--line:#31323c;--orange:#ffc691}
+body{background:#101116;color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;margin:0}
+button,a{background:none;border:0;color:inherit;text-decoration:none;padding:0;cursor:pointer;text-align:inherit;font:inherit;touch-action:manipulation}
+button:focus-visible,a:focus-visible,[role=button]:focus-visible{outline:2px solid var(--lilac);outline-offset:2px}
+button:active,a:active{opacity:.7}
+.wrap{max-width:560px;margin:auto;padding:16px 16px calc(24px + env(safe-area-inset-bottom))}
+header,nav,.line,.row,.stat,.stack,.choice,.logo,.action,.name{display:flex;align-items:center}
+header,.line{justify-content:space-between;gap:8px}
+header{margin:4px 0 16px}
+.name{font-weight:720;font-size:18px;letter-spacing:-.7px;gap:8px}
+.name svg{color:var(--lilac);width:25px;height:25px}
+small,.small{font-size:13px;color:var(--mute)}
+nav,.choice{padding:4px;background:#20212a;border-radius:14px;gap:3px}
+nav button,.choice button{border-radius:11px;color:#c0bfca;font-size:14px;min-height:39px;flex:1;text-align:center;font-weight:600}
+nav [aria-current=true],.choice .on{background:#3a374c;color:#eeeaff}
+#view{margin-top:16px}
+h1,h2,h3,p{margin:0}
+h1{font-size:25px;line-height:1.13;letter-spacing:-.7px}h2{font-size:18px;line-height:1.22;letter-spacing:-.36px}h3{font-size:15px}
+p{margin-top:7px;overflow-wrap:anywhere}
+.kicker{font-size:11px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase}
+.mast{position:relative;background:#d2c9f4;color:#252139;isolation:isolate;border-radius:17px;padding:17px 17px 23px;overflow:hidden}
+.mast svg{position:absolute;width:51%;height:auto;bottom:0;right:0;z-index:-1}
+.mast h1{font:600 clamp(29px,8.5vw,41px)/.94 Georgia,serif;letter-spacing:-1.6px;margin-top:18px}
+.mast .kicker{letter-spacing:.8px;font-size:10px}
+.panel{display:block;width:100%;margin-top:12px;padding:16px;border-radius:17px;background:var(--paper);border:1px solid #ffffff0f}
+.panel .kicker{color:var(--lilac)}.panel h2{margin-top:5px}
+.alert{background:#29211e;border-color:#48342c}.alert .kicker,.alert .arrow{color:var(--orange)}
+.arrow{font-size:20px;line-height:1;color:#aba9be}
+.stat{gap:20px;flex-wrap:wrap;margin-top:11px}.stat b{font-size:22px;display:block;font-variant-numeric:tabular-nums}
+.articles{margin:22px 0}.articles>h2{margin:0 0 3px}
+.entry{display:block;padding:15px 0;width:100%;border-bottom:1px solid var(--line)}
+.entry:last-child{border-bottom:0;padding-bottom:0}
+.row{gap:11px}.stack{gap:6px;flex-wrap:wrap;margin-top:12px}
+.pill{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:#e3e1ee;background:#292a34;border-radius:10px;padding:7px 10px;min-height:39px}
+.pill svg{width:18px;height:18px}.purple{color:var(--lilac)}
+.logo{justify-content:center;flex-shrink:0;width:43px;height:43px;background:color-mix(in srgb,currentColor 11%,transparent);border-radius:13px}
+.logo svg{width:60%;height:60%}.big{width:65px;height:65px;border-radius:19px}
+.directory .entry{display:flex;gap:10px;align-items:center}
+.directory .arrow{margin-left:auto}
+.action{font-size:15px;font-weight:650;align-items:center;justify-content:center;min-height:46px;background:var(--lilac);color:#191623;border-radius:13px;width:100%;margin-top:13px}
+.action.secondary{color:#e4e0ff;background:#2c293d}
+.info{padding:13px 0;border-bottom:1px solid var(--line)}.info:last-child{border:0;padding-bottom:0}.info small{display:block;margin-bottom:4px}
+.back{color:var(--lilac);padding:4px 0 15px}
+.map{display:block;width:100%;background:#1b222e;border:1px solid #353945;border-radius:17px;margin:12px 0;overflow:hidden}
+.map text{font-family:inherit;text-anchor:middle;pointer-events:none}
+.map [role=button]{cursor:pointer}.map [role=button]:hover .tag,.map [role=button]:focus .tag{stroke:#fff;stroke-width:2}
+footer{padding-top:18px;margin-top:19px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+@media(max-width:355px){.wrap{padding:12px}.panel{padding:14px}.mast{padding:14px}.mast svg{width:47%}nav button{font-size:13px}.stat{gap:12px}.stat b{font-size:20px}}
+@media(min-width:520px){.wrap{padding-top:26px}.map{max-height:610px}.mast{padding:23px}.mast h1{margin-top:25px}}
+#builder label{font-size:13px;font-weight:600;display:block;margin:0 0 15px;min-width:0;color:#cccbd9}
+.datepair{display:grid;grid-template-columns:1.55fr 1fr;gap:10px}
+input,select,textarea{width:100%;display:block;min-width:0;border:1px solid #383945;background:#12131a;color:#f8f6ff;padding:11px 9px;border-radius:10px;margin-top:6px;line-height:1.35;font-family:inherit;font-weight:400;font-size:16px;min-height:44px}
+textarea{margin-top:12px;line-height:1.35;resize:vertical}
+#notice{font-size:14px;color:#d4cbff;margin-top:12px}#notice:empty{display:none}
+@media(max-width:370px){.datepair{grid-template-columns:1fr;gap:0}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><div class="name"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"><path d="M25 8A12 12 0 1 0 25 24M20 13a5 5 0 1 0 0 6"/></svg>Clavabit</div><small id="status"></small></header>
+<nav aria-label="Разделы"><button data-go="paper">Газета</button><button data-go="map">Карта</button><button data-go="list">Компании</button></nav>
+<main id="view" tabindex="-1"></main>
+<footer id="foot"></footer>
+</div>
+<script>
+'use strict'
+const companies=[["SVD","Svidia","Технопарк","Лаборатория чипов","Марк Лин","Проверяет процессоры на перегрев, прежде чем отправить их на сборку ноутбуков.","инженеры и испытатели","Первый чип для карманного проектора",86,"#98ce95"],
+["SPL","Sapple","Технопарк","Студия устройств","Лиза Ким","Здесь собирают первые версии телефонов и решают, какие кнопки переживут следующий выпуск.","дизайнеры и инженеры","Планшет, который работает целый учебный день",64,"#c6b5fb"],
+["SLM","Slamsung","Технопарк","Фабрика экранов","Илья Ветров","В лаборатории складывают один экран тысячи раз, чтобы найти слабое место на сгибе.","технологи и испытатели","Гибкая панель для городских остановок",112,"#8cb9f0"],
+["SLC","SlavCoin","Центр","Бюро городских сервисов","Ника Мир","Объединяет городские карты, значки и пропуска в одном приложении.","разработчики и аналитики","Единый пропуск на городские выставки",34,"#e8c387"],
+["SLB","Slavbrries","Набережная","Главный склад","Алёна Лист","Каждую посылку взвешивают, фотографируют и отправляют по одной из семи лент.","сортировщики и логисты","Самый большой пункт выдачи у реки",138,"#d496c8"],
+["SOZ","SOzon","Набережная","Центр доставки","Даня Вэй","Ночная смена проверяет маршруты, по которым завтра поедут курьеры.","курьеры и диспетчеры","Доставка на оба берега в одну смену",96,"#86cfcd"],
+["STS","Stesla","Набережная","Испытательный трек","Саша Кравц","Здесь тестируют электромобили на мокром асфальте и в тесных дворах.","механики и пилоты","Первый тихий шаттл для набережной",74,"#ef938d"],
+["SYX","Syandex","Центр","Дом картографии","Мира Рай","Картографы отмечают проходы через дворы, новые мосты и перекрытые улицы.","картографы и редакторы","Пешеходная карта всех четырёх районов",57,"#e9ad77"],
+["SBX","Starbax","Центр","Первая кофейня","Яна Фокс","Пробные партии кофе дегустируют утром. Любимый сорт гостей попадает в меню всей сети.","бариста и обжарщики","Первая кофейня с библиотекой",42,"#83c6a9"],
+["SBN","Sberbarn","Центр","Расчётное бюро","Тим Ян","Проверяет работу проездных и терминалов на городских маршрутах.","инженеры и операторы","Оплата пересадки одним касанием",81,"#93ccb4"],
+["SDG","DogeSlav","Парк","Клуб собаководов","Соня Барк","Делает значки с городскими питомцами и устраивает прогулки для друзей клуба.","волонтёры и иллюстраторы","Открытая площадка для собак у пруда",21,"#efc581"],
+["SPP","PepeSlav","Парк","Дом стикеров","Лёва Пикс","Авторы собирают шутки из чата и превращают их в стикеры для фестиваля.","иллюстраторы и редакторы","Первая выставка мемов на открытом воздухе",28,"#a3d08e"],
+["SGM","SigmaCoin","Парк","Клуб головоломок","Ева Норд","Здесь сочиняют загадки и прячут подсказки в городских вывесках.","авторы и тестировщики","Квест, который проходит через весь город",17,"#b7b2e8"]]
+const logos={"SVD":"M3 9 12 4 21 9 12 14Z M3 14 12 19 21 14 M12 9h.1","SPL":"M12 20C3 23 0 5 10 8L12 9 14 8C24 5 21 23 12 20ZM12 6Q12 2 17 2","SLM":"M4 16 9 5M9 19 15 5M15 19 20 8","SLC":"M19 6A9 9 0 1 0 19 18M15 8H10Q6 10 10 12H14Q18 14 14 16H9","SLB":"M11 6Q12 2 18 3Q17 7 11 6M10 10a4 4 0 1 0 0 5M14 10a4 4 0 1 1 0 5M12 12a4 4 0 1 0 .1 0","SOZ":"M3 8 12 3 21 8V17L12 22 3 17ZM3 8 12 13 21 8M12 13V22","STS":"M14 2 4 14H11L10 22 20 9H13Z","SYX":"M4 4 12 13 20 4M12 13V21","SBX":"M4 9H17V14Q17 21 10 21T4 14ZM17 10H19A3 3 0 0 1 17 16M8 3V5M13 3V5","SBN":"M12 3 21 8H3ZM6 12V17M12 12V17M18 12V17M3 21H21","SDG":"M5 10 4 3 10 7H14L20 3 19 10Q23 19 12 21Q1 19 5 10M9 12H9.2M15 12H15.2M11 16H13","SPP":"M4 11Q2 3 9 5L12 7 15 5Q22 3 20 11Q25 21 12 20Q-1 21 4 11M7 9h.2M17 9h.2M7 15Q12 18 17 15","SGM":"M19 4H5L13 12 5 20H19"}
+const incidents=[["SOZ","На набережной развели мост","Ночные курьеры меняют маршрут. В центре доставки собирают посылки для первого рейса после открытия.","Мост снова открыт. Курьеры разобрали скопившиеся посылки."],
+["SVD","В технопарке отключился свет","Лаборатория перешла на резервное питание. Испытания новой партии перенесли.","Свет вернули. Испытательные стенды снова работают."],
+["SPP","Фестиваль переехал под крышу","Ливень сорвал показ на открытой площадке. Художники переносят работы в Дом стикеров.","Гости нашли новый зал. Выставка открылась в Доме стикеров."],
+["SYX","На картах исчезла улица","После обновления навигатор перестал видеть короткий путь к парку. Картографы сверяют адреса.","Улица вернулась на карту. Маршрут снова проходит через сквер."],
+["SLM","На заводе остановили одну линию","Камера заметила на экранах странные полосы. Технологи проверяют оборудование.","Полосы оказались отражением лампы. Линию запустили."],
+["SBX","Кофейня без кофемашины","В главной кофейне сломалась помпа. Бариста готовят всё вручную.","Запасная помпа подошла. Очередь в кофейне разошлась."],
+["STS","На треке заметили незваного гостя","Заезд отложили, пока механики ищут на трассе маленького ежа.","Ежа вернули в парк. Испытания продолжились."],
+["SGM","У финальной загадки два ответа","Участники квеста нашли второй путь к финишу. Организаторы проверяют оба маршрута.","Засчитали оба ответа. Второй маршрут останется в следующем квесте."]]
+const stories=[["SVD","SLM","Svidia получила заказ на чипы для новых ноутбуков. Slamsung осталась в запасе.","Первые чипы прошли тесты. Завод заказал у Svidia ещё две партии.","Ноутбуки перегреваются. Завод передал часть заказа Slamsung."],
+["SOZ","SLB","SOzon открыл ночную доставку в районах, где раньше работал только Slavbrries.","Курьеры успели развезти все заказы до утра. SOzon добавляет ещё два района.","Склад SOzon не справился. Часть продавцов вернулась на Slavbrries."],
+["SPP","SDG","PepeSlav выиграл голосование за талисман фестиваля. DogeSlav занял второе место.","Первый тираж значков с лягушкой разобрали за час. Организаторы заказали второй.","Фестиваль открыл вторую сцену. Её оформление целиком отдали DogeSlav."],
+["STS","SYX","Stesla запустила собственный навигатор вместо карт Syandex.","Таксопарк оставил карты Stesla после пробной смены. Маршруты стали короче.","Новый навигатор не видит ремонт моста. Водители вернулись к Syandex."],
+["SBN","SLC","Город выбрал Sberbarn для оплаты проезда. SlavCoin пока работает лишь на одной линии.","Турникеты прошли проверку в час пик. Sberbarn подключит и автобусы.","На пересадках списывалась двойная плата. Часть турникетов перевели на SlavCoin."],
+["SBX","SOZ","Starbax открыл окна выдачи у метро. Доставке завтраков SOzon появился конкурент.","Очереди у метро идут быстро. Starbax продлевает работу окон до обеда.","У метро скопились очереди. Starbax подключил курьеров SOzon."],
+["SPL","SVD","Sapple показала планшет с собственным чипом. Поставки Svidia могут сократиться.","Испытания прошли без сбоев. Sapple переводит на новый чип вторую модель.","Для старшей модели мощности не хватило. Sapple вернула чипы Svidia."],
+["SGM","SPP","На главной странице чата вместо подборки PepeSlav появилась головоломка SigmaCoin.","Первую задачу решили за минуту. SigmaCoin готовит целую серию.","В условии нашли ошибку. Пока задачу чинят, на главную вернули PepeSlav."],
+["SLB","SYX","Slavbrries запустил свой поиск товаров и сократил закупки рекламы у Syandex.","Поиск научился сравнивать похожие товары. К нему подключились новые магазины.","Покупатели не находят товары с опечатками. Slavbrries снова подключил Syandex."],
+["SLM","SPL","Slamsung первой показала складной экран. Sapple перенесла презентацию телефона.","Экран выдержал испытания на морозе. Slamsung начинает поставки в магазины.","У тестовых экранов треснул сгиб. Sapple показала свой прототип раньше срока."],
+["SLC","SGM","SlavCoin занял место SigmaCoin в городском приложении для коллекционеров.","Обмен коллекционными значками работает без задержек. SlavCoin остаётся в приложении.","Синхронизация коллекций задержалась. Старый раздел SigmaCoin снова доступен."],
+["SDG","SBX","DogeSlav открыл уличные кафе для прогулок с собаками рядом с точками Starbax.","У кафе появились площадки для собак. К проекту DogeSlav присоединились ещё три парка.","Начался дождь. Starbax открыл крытые залы для посетителей с питомцами."],
+["SYX","STS","Syandex выиграл городской конкурс на сервис такси. Stesla осталась без пилотного района.","Сервис справился с вечерней нагрузкой. Syandex расширяет зону поездок.","В центре не хватило машин. К поездкам подключили парк Stesla."],
+["SVD","SBN","Svidia открыла вычислительный центр на площадке, которую хотел занять Sberbarn.","Уже заняты все серверные стойки. Svidia арендует соседний корпус.","Для серверов не хватило электричества. Часть здания арендует Sberbarn."],
+["SOZ","SLB","SOzon договорился об эксклюзивной продаже новой консоли. На Slavbrries старт отложен.","Первые консоли закончились за вечер. Вторую партию снова получит SOzon.","Производитель отменил эксклюзивность. Консоль появилась на Slavbrries."],
+["SPP","SGM","PepeSlav выпустил набор стикеров с загадками в день премьеры новой игры SigmaCoin.","Художники добавили ещё десять загадок. Набор PepeSlav вышел в главную подборку.","Часть загадок оказалась знакомой. Игроки переключились на новую игру SigmaCoin."],
+["SBX","SLC","Starbax представил собственную карту лояльности и приостановил интеграцию со SlavCoin.","Новую карту приняли все кофейни сети. Starbax добавил семейные профили.","Покупатели попросили вернуть единый кошелёк. Starbax снова подключил SlavCoin."],
+["STS","SPL","Stesla заменила мультимедиа Sapple своей системой в новой серии машин.","Прошивка работает без телефона. Stesla начала обновлять прошлогодние модели.","Водители пожаловались на голосовой поиск. Stesla вернула поддержку Sapple."],
+["SLB","SDG","Slavbrries открывает свой магазин для питомцев вместо витрины DogeSlav.","Магазин расширил ассортимент. В пунктах выдачи Slavbrries появились полки для питомцев.","Зоомагазины не успели перенести каталоги. Витрина DogeSlav вернулась."]]
+const $=id=>document.getElementById(id)
+const demo=false
+const find=s=>companies.find(c=>c[0]===s)
+const validStamp=n=>Number.isSafeInteger(n)&&n>0&&n<1e11
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const date=n=>new Date((n+10800)*1000)
+const fmt=n=>date(n).toLocaleString('ru-RU',{timeZone:'UTC',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})
+const clock=n=>date(n).toISOString().slice(11,16)
+function read(){
+  try{
+    const chunk=new URLSearchParams(location.hash.slice(1)).get('c')
+    if(!chunk||chunk.length>4500)return null
+    const raw=atob(chunk.replaceAll('-','+').replaceAll('_','/'))
+    const a=JSON.parse(new TextDecoder().decode(Uint8Array.from(raw,c=>c.charCodeAt(0))))
+    if(!validStamp(a.t)||typeof a.user!=='string'||!/^[a-z0-9_]{3,32}$/i.test(a.user))return null
+    if(!Array.isArray(a.event)||!Number.isInteger(a.event[0])||!incidents[a.event[0]]||!validStamp(a.event[1]))return null
+    if(!Array.isArray(a.news)||!a.news.every(v=>Array.isArray(v)&&Number.isInteger(v[0])&&stories[v[0]]&&[0,1,2].includes(v[1])&&validStamp(v[2])))return null
+    if(!Array.isArray(a.press)||!a.press.every(v=>Array.isArray(v)&&find(v[0])&&typeof v[1]==='string'&&validStamp(v[2])))return null
+    if(a.counts!==null&&(!Array.isArray(a.counts)||a.counts.length!==2||!a.counts.every(n=>Number.isSafeInteger(n)&&n>=0)))return null
+    return a
+  }catch{return null}
+}
+function skyline(){
+  const blocks=[[0,13,35],[27,28,21],[50,46,16],[66,31,20],[83,59,30],[115,21,24],[139,76,23],[165,48,29],[196,30,19]]
+  return '<svg viewBox="0 0 210 116" aria-hidden="true"><circle cx="128" cy="52" r="37" fill="#f3e7d8"/>'+
+  '<path fill="#aba1d3" d="M0 114V93H15V80H38V36H49V27H54V36H61V58H84V48H88V27H96V48H129V66H178V20H185V9H189V20H210V116Z"/>'+
+  blocks.map(([x,h,w],i)=>{
+    let windows=''
+    for(let n=0;n<Math.floor(h/8)-1;n++)for(let m=0;m<Math.floor((w-3)/6);m++)
+      windows+='<rect x="'+(x+3+m*6)+'" y="'+(118-h+n*8)+'" width="3" height="4" fill="'+((i+n+m)%4?'#9186bf':'#f9dfb9')+'"/>'
+    return '<path d="M'+x+' 116v-'+h+'h'+w+'v'+h+'Z" fill="'+(i%2?'#766ba5':'#544b80')+'"/>'+windows
+  }).join('')+'<path d="M69 25q5 -3 8 1q1 -4 6 -5" fill="none" stroke="#51486f" stroke-width="2"/>'+
+  '<path d="M8 116Q8 102 20 104Q32 92 44 106Q59 99 68 116M138 116Q138 96 157 105Q173 86 191 104Q209 94 214 116" fill="#383556"/></svg>'
+}
+const positions=[
+  ['SVD',62,83,36],['SPL',180,83,43],['SLM',298,83,32],
+  ['SLC',46,185,29],['SYX',135,185,41],['SBX',225,185,22],['SBN',314,185,34],
+  ['SLB',62,294,24],['SOZ',180,294,29],['STS',298,294,26],
+  ['SDG',62,422,21],['SPP',180,422,19],['SGM',298,422,28]]
+function tower(s,x,y,h,selected){
+  const [,name,area,place,,,,,,color]=find(s)
+  const hot=active&&eventRow[0]===s
+  const tag=selected===s?'#d6caff':hot?'#ffcd97':'#151821'
+  let a='<g transform="translate('+x+' '+y+')" tabindex="0" role="button" aria-label="'+name+' · '+place+'" data-go="'+s+'">'+
+    '<rect x="-37" y="-62" width="74" height="86" fill="transparent"/>'+
+    '<ellipse cx="4" cy="-4" rx="33" ry="10" fill="#000" opacity=".23"/>'+
+    '<path d="M-23 -10L0 0V-'+h+'l-23 -10Z" fill="'+color+'"/>'+
+    '<path d="M23 -10L0 0V-'+h+'l23 -10Z" fill="'+color+'" opacity=".65"/>'+
+    '<g transform="translate(0 -'+h+')"><path d="M-23 -10L0 -20L23 -10L0 0Z" fill="'+color+'"/>'+
+    '<path d="M-23 -10L0 -20L23 -10L0 0Z" fill="#fff" opacity=".35"/>'
+  if(['SVD','SYX','SGM'].includes(s))a+='<path d="M-10 -10V-18L0 -22L10 -18V-10L0 -6Z" fill="'+color+'"/><path d="M-10 -18L0 -22L10 -18L0 -14Z" fill="#fff" opacity=".4"/><path d="M0 -18V-29" stroke="#b3a9d1" stroke-width="2"/><circle cy="-29" r="2" fill="#fcb7b7"/>'
+  else if(['SBX','SDG','SPP'].includes(s))a+='<path d="M-25 -10L0 -27L25 -10L0 1Z" fill="#b86455"/><path d="M-25 -10L0 -27V1Z" fill="#eea287"/>'
+  else a+='<path d="M-14 -10L0 -16L14 -10L0 -4Z" fill="#40465f" opacity=".6"/>'
+  a+='</g>'
+  for(let n=0;n<Math.floor((h-3)/7);n++){
+    for(let m=0;m<3;m++)for(let side of [-1,1]){
+      const u=4+6*m
+      a+='<path d="M'+(side*u)+' '+(-h+5+n*7-u*.435)+'l'+side*3.8+' -1.65" stroke="'+((n+2*m+side+h)%5?'#30394c':'#fff1c4')+'" stroke-width="3.3"/>'
+    }
+  }
+  if(['SLB','SOZ','SLM'].includes(s))a+='<path d="M-20 -9V-20L-9 -15V-4Z" fill="#49566d"/>'
+  if(s==='SBX')a+='<path d="M-25 -19L-2 -9" stroke="#fff4e1" stroke-width="6"/><path d="M-25 -19L-2 -9" stroke="#c96d4d" stroke-width="6" stroke-dasharray="4 4"/>'
+  a+='<rect class="tag" x="-24" y="2" width="48" height="21" rx="7" stroke="'+(hot?'#ffc691':color)+'" fill="'+tag+'"/>'+
+    '<text y="17" font-size="12" font-weight="700" fill="'+(tag==='#151821'?'#f3f3fb':'#17131f')+'">'+s+'</text>'
+  if(hot)a+='<circle cx="24" cy="-34" r="10" fill="#ffbf81"/><text x="24" y="-29" font-weight="800" font-size="14" fill="#271c15">!</text>'
+  return a+'</g>'
+}
+function mapArt(sel){
+  const roads='M-10 115H370M-10 218H370M-10 365H370M120 -5V115L90 142V191Q90 218 117 218V365L120 465M240 -5V115L270 142V191Q270 218 243 218V365L240 465M180 115V218'
+  let s='<svg class="map" viewBox="0 0 360 454" xmlns="http://www.w3.org/2000/svg" aria-label="Город и компании">'+
+   '<path fill="#272c3e" d="M0 0H360V330H0Z"/><path fill="#223b39" d="M0 349H360V460H0Z"/>'+
+   '<path fill="#1d4964" d="M0 310Q65 342 168 324T360 316V347Q281 335 184 351T0 342Z"/>'+
+   '<path d="M12 330l24 7M149 340l40 -7M272 330h35M321 336h31" stroke="#4a8caa" stroke-linecap="round" stroke-width="2"/>'+
+   '<path d="'+roads+'" fill="none" stroke="#404759" stroke-width="12"/>'+
+   '<path d="'+roads+'" fill="none" stroke="#767f91" stroke-dasharray="5 6"/>'+
+   '<path d="M109 325v34m16 -34v34m110 -45v34m16 -34v34" stroke="#939aac" stroke-width="2.5"/>'+
+   '<path d="M192 344h22l-5 5h-13Z" fill="#c6cce2"/><path d="M203 342v-11l9 11Z" fill="#efd5a8"/>'
+  const trees=[[17,56],[96,74],[138,67],[217,80],[255,50],[337,78],[16,142],[156,141],[254,185],[345,151],[17,278],[92,265],[141,280],[221,290],[265,282],[341,274],[12,402],[28,416],[98,404],[134,425],[151,411],[221,410],[264,422],[336,397],[345,419]]
+  for(let [x,y] of trees)s+='<g transform="translate('+x+' '+y+')"><path d="M0 0V-8" stroke="#a79581" stroke-width="2"/><circle cy="-10" r="6" fill="#41796a"/><circle cx="-2" cy="-12" r="4" fill="#659687"/></g>'
+  for(let [label,y] of [['ТЕХНОПАРК',15],['ЦЕНТР',119],['НАБЕРЕЖНАЯ',222],['ПАРК',369]])
+    s+='<rect x="'+(180-label.length*4.9-7)+'" y="'+(y-12)+'" rx="6" width="'+(label.length*9.8+14)+'" height="16" fill="#252c38"/><text x="180" y="'+y+'" font-size="10" font-weight="700" letter-spacing="2" fill="#d5d7e5">'+label+'</text>'
+  return s+positions.map(v=>tower(...v,sel)).join('')+'</svg>'
+}
+function icon(s){
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="'+find(s)[9]+'" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+logos[s]+'"/></svg>'
+}
+function logo(s,big=false){return '<span class="logo '+(big?'big':'')+'" style="color:'+find(s)[9]+'">'+icon(s)+'</span>'}
+function pill(s){return '<button class="pill" data-go="'+s+'">'+icon(s)+find(s)[1]+'</button>'}
+function alertBox(full=true){
+  const [s,title,story,final]=eventRow
+  return '<button data-go="'+s+'" class="panel '+(active?'alert':'')+'"><div class="line"><span class="kicker">'+(active?'Сейчас':'Завершено')+' · '+find(s)[2]+'</span><span class="arrow">↗</span></div><h2>'+title+'</h2>'+(full?'<p>'+(active?story:final)+'</p>':'')+'</button>'
+}
+function conference(s=''){
+  return data.press.filter(v=>!s||v[0]===s).map(([sym,title,t])=>
+    '<button class="panel" data-go="'+sym+'"><div class="line"><span class="kicker">Пресс-конференция</span>'+iconWrap(sym)+'</div><h2>'+esc(title)+'</h2><p class="small">'+find(sym)[1]+' · '+(t>data.t?fmt(t)+' МСК':'Идёт сейчас')+' · В чате</p></button>').join('')
+}
+function iconWrap(s){return '<span style="display:inline-flex;width:23px">'+icon(s)+'</span>'}
+function articles(s=''){
+  const rows=data.news.filter(([n])=>!s||stories[n].slice(0,2).includes(s)).slice(0,3)
+  if(!rows.length)return '<p class="small">За последние сутки новостей пока нет.</p>'
+  return rows.map(([n,b,t])=>{
+    const [a,c]=stories[n]
+    return '<div class="entry"><div class="line"><b class="kicker purple">'+(b?'Итоги':'В центре внимания')+'</b><small>'+fmt(t)+'</small></div><p>'+stories[n][2+b]+'</p><div class="stack">'+pill(a)+pill(c)+'</div></div>'
+  }).join('')
+}
+function paper(){
+  const stamp=date(data.t).toLocaleDateString('ru-RU',{timeZone:'UTC',day:'numeric',month:'long'})
+  const totals=data.counts?'<div class="panel"><div class="kicker">Вчера в чате</div><div class="stat"><div><b>'+data.counts[0].toLocaleString('ru-RU')+'</b><small>Сообщений</small></div><div><b>'+data.counts[1].toLocaleString('ru-RU')+'</b><small>Участников</small></div></div></div>':''
+  return '<div class="mast"><div class="line kicker"><span>Clavabit · '+stamp+'</span><span>'+clock(data.t)+' МСК</span></div><h1>Городская<br>газета</h1>'+skyline()+'</div>'+
+    (active?alertBox():'')+conference()+
+    '<section class="articles"><h2>Новости компаний</h2>'+articles()+'</section>'+
+  (!active?alertBox():'')+totals+'<button class="action secondary" data-go="map">Смотреть на карте ↗</button>'
+}
+function mapView(){
+  return '<div class="line"><h1>Карта города</h1><small>4 района</small></div><p class="small">Нажми на здание, чтобы открыть профиль.</p>'+
+    mapArt(selected)+(selected?'<div class="row">'+pill(selected)+'<small>'+find(selected)[3]+'</small></div>':'')+alertBox(false)
+}
+function directory(){
+  let html='<div class="line"><h1>Компании</h1><small>13 компаний</small></div>'
+  if(demo)html+='<div class="choice" style="margin-top:13px"><button data-filter="all" class="'+(!mine?'on':'')+'">Все</button><button data-filter="mine" class="'+(mine?'on':'')+'">Подписки · '+subs.size+'</button></div>'
+  else html+=link('subs','Мои подписки в боте')
+  const rows=companies.filter(c=>!mine||subs.has(c[0]))
+  if(!rows.length)return html+'<div class="panel">Выбери компанию и нажми «Подписаться» в её профиле.</div>'
+  return html+'<div class="directory">'+rows.map(([s,name,area,place])=>
+    '<button class="entry" data-go="'+s+'">'+logo(s)+'<div><h3>'+name+' <small> · '+s+'</small></h3><small>'+area+' · '+place+'</small></div><span class="arrow">'+(subs.has(s)?'✓':'›')+'</span></button>').join('')+'</div>'
+}
+function link(s,label){
+  return '<a rel="noopener noreferrer" target="_blank" class="action" href="https://t.me/'+data.user+'?start=exchange_city_'+s+'">'+label+' ↗</a>'
+}
+function company(s){
+  const [,name,area,place,director,about,team,award,count]=find(s)
+  const button=demo?'<button id="follow" class="action '+(subs.has(s)?'secondary':'')+'">'+(subs.has(s)?'Отписаться':'Подписаться')+'</button>':link(s,'Управлять подпиской в боте')
+  return '<button class="back" data-go="'+originPage+'">‹ '+({paper:'К газете',map:'К карте',list:'К компаниям'})[originPage]+'</button>'+
+    '<div class="row">'+logo(s,true)+'<div><h1>'+name+'</h1><small>'+s+' · '+area+'</small></div></div>'+
+    '<div class="panel"><div class="line"><h2>'+place+'</h2><button class="pill" data-go="map">На карте</button></div><p>'+about+'</p>'+
+    '<div class="info"><small>Директор</small>'+director+'</div><div class="info"><small>Команда · '+count+' чел.</small>'+team[0].toUpperCase()+team.slice(1)+'</div><div class="info"><small>Достижение</small>'+award+'</div></div>'+
+    button+'<p class="small">'+(demo?'Пробная подписка. Выбор сохраняется до перезагрузки.':'Подписку нужно подтвердить в личке. Новости придут туда же.')+'</p>'+
+    (eventRow[0]===s?alertBox():'')+conference(s)+'<section class="articles"><h2>Новости компании</h2>'+articles(s)+'</section>'
+}
+let selected='',originPage='list',currentPage='',mine=false
+const subs=new Set()
+function render(page,top=true){
+  if(find(page)){
+    if(['map','paper','list'].includes(currentPage))originPage=currentPage
+    selected=page
+  }else if(!['map','paper','list'].includes(page))page='paper'
+  currentPage=page
+  for(const node of document.querySelectorAll('nav button'))node.setAttribute('aria-current',String(node.dataset.go===(find(page)?'list':page)))
+  $('view').innerHTML=page==='map'?mapView():page==='paper'?paper():page==='list'?directory():company(page)
+  if(top)window.scrollTo(0,0)
+}
+const data=read()
+const eventRow=data&&incidents[data.event[0]]
+const active=data&&data.t>=data.event[1]&&data.t-data.event[1]<3600
+if(!data){
+  document.querySelector('nav').hidden=true
+  document.querySelector('nav').style.display='none'
+  $('view').innerHTML='<div class="panel">Открой свежий выпуск командой «газета» в боте.</div>'
+}else{
+  $('status').textContent=demo?'Демо · '+clock(data.t)+' МСК':fmt(data.t)+' МСК'
+  $('foot').textContent=demo?'Вымышленный город · Пример без связи с Telegram.':'Игровой город. Здесь данные на момент открытия карточки. Напиши «газета» в боте, чтобы получить свежий выпуск.'
+  document.addEventListener('click',e=>{
+    const el=e.target.closest('[data-go],[data-filter],#follow')
+    if(!el)return
+    if(el.id==='follow'&&demo&&selected){
+      if(subs.has(selected))subs.delete(selected)
+      else subs.add(selected)
+      render(selected,false)
+    }else if(el.dataset.filter){mine=el.dataset.filter==='mine';render('list',false)}
+    else if(el.dataset.go)render(el.dataset.go)
+  })
+  document.addEventListener('keydown',e=>{
+    if(e.target.matches('g[role=button]')&&['Enter',' '].includes(e.key)){
+      e.preventDefault()
+      render(e.target.dataset.go)
+    }
+  })
+  render(data.page)
+}
+</script>
+</body>
+</html>
