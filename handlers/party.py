@@ -9,11 +9,14 @@ from core.logger import log
 from core.ranks import rank_of
 from core.utils import disp
 from database.db import db
-from handlers.minigames import GAMES, GAME_LIST_WORDS, GAME_STOP_WORDS, games_text, game_launch
+from handlers.minigames import GAMES, GAME_LIST_WORDS, GAME_STOP_WORDS, games_kb, game_launch
+from handlers.phrase import TITLE, board, invite
+from services.phrase import Phrase, next_opening
 from services.party import LABELS, MAX_PLAYERS, Party, normal
 
-COMMANDS = {"крокодил":"croc","бункер":"bunker"}
-TITLES = {"croc":"🐊 Крокодил","bunker":"🚪 Бункер"}
+COMMANDS = {"крокодил":"croc","бункер":"bunker",
+            "продолжи фразу":"phrase","продолжи слово":"phrase","продолжи предложение":"phrase"}
+TITLES = {"phrase":TITLE,"croc":"🐊 Крокодил","bunker":"🚪 Бункер"}
 _locks = {}
 
 
@@ -34,6 +37,8 @@ def thread_of(msg):
 
 
 def screen(g,username):
+    if g.kind=="phrase":
+        return board(g,username)
     def btn(title,key):
         return B(title,callback_data=f"party:{g.token}:{g.step}:{key}")
     def secret(label):
@@ -105,6 +110,8 @@ async def render(bot,chat,g,announce=False):
     old = g.mid
     msg = await bot.send_message(chat,text,reply_markup=kb,message_thread_id=g.thread)
     g.mid = msg.message_id
+    if g.kind == 'phrase':
+        g.room_link = getattr(msg, 'link', None)
     if old:
         try:
             await bot.edit_message_reply_markup(chat_id=chat,message_id=old,reply_markup=None)
@@ -146,8 +153,18 @@ async def launch(update,context,kind):
         if q:
             return await q.answer(reason,show_alert=True)
         return await update.effective_message.reply_text(reason)
-    g = Party(kind,me.id,{me.id:name(me)},thread_of(update.effective_message))
-    GAMES[chat]["party"] = g
+    if kind=="phrase":
+        # Keep the shared launch limit and cooldown. The party clock owns both phases.
+        try:
+            g = Phrase(kind,me.id,{},thread_of(update.effective_message))
+            g.story = next_opening(chat)
+        except Exception:
+            GAMES.pop(chat,None)
+            raise
+        GAMES[chat] = {"kind":kind,"starter":me.id,"until":float("inf"),"party":g}
+    else:
+        g = Party(kind,me.id,{me.id:name(me)},thread_of(update.effective_message))
+        GAMES[chat]["party"] = g
     if q:
         await respond(q)
     await refresh(context.bot,chat,g)
@@ -195,7 +212,12 @@ async def handle_party(update,context,low):
         return False
     word = normal(low)
     if word in GAME_LIST_WORDS:
-        return await games_text(update,context,word,msg.text)
+        keys = [[B(TITLE,callback_data="party:start:phrase")], *games_kb().inline_keyboard]
+        await msg.reply_text("🎮 Мини-игры\n\n"
+                             "Выбери игру кнопкой. В «Продолжи фразу» вы сами придумываете "
+                             "варианты, а чат голосует за лучший.\n\n"
+                             "🏆 топ игр  ·  🛑 стоп игра", reply_markup=K(keys))
+        return True
     if word not in COMMANDS and not current(chat):
         return False
     async with lock(chat):
@@ -204,7 +226,7 @@ async def handle_party(update,context,low):
             await launch(update,context,COMMANDS[word])
             return True
         if not g or thread_of(msg)!=g.thread:
-            return False
+            return bool(g and g.kind=="phrase" and word in GAME_STOP_WORDS)
         if word in GAME_STOP_WORDS:
             if me.id==g.host or rank_of(me)>=1:
                 g.finish("Игра остановлена.")
@@ -232,6 +254,8 @@ async def private_card(update,context,token):
         g = current(chat)
         if not g or g.token!=token:
             continue
+        if g.kind=="phrase":
+            return await invite(update,context,chat,g)
         async with lock(chat):
             if current(chat) is not g or await expired(context.bot,chat,g):
                 break
@@ -277,6 +301,17 @@ async def button(update,context):
             if not host and rank_of(user)<1:
                 return await respond(q,"Завершить игру может автор или администратор.")
             g.finish("Игра остановлена.")
+        elif g.kind=="phrase":
+            if act=="poll":
+                if not host and rank_of(user)<1:
+                    return await respond(q,"Досрочно открыть голосование может автор игры или администратор.")
+                if not g.open_vote():
+                    return await respond(q,"Нужны варианты хотя бы двух авторов.")
+                await respond(q)
+                return await refresh(context.bot,chat,g,True)
+            if act.startswith("pick") and act[4:] in {str(n) for n in range(1,len(g.candidates)+1)}:
+                return await respond(q,g.pick(uid,int(act[4:])))
+            return await respond(q,"Эта кнопка уже недоступна.")
         elif g.phase=="guess" and act=="hint":
             if not host or g.hint:
                 return await respond(q,"Одну подсказку может дать ведущий.")
