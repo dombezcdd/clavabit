@@ -2,14 +2,13 @@
 """Монеты, магазин и заказы."""
 
 import re
-import time
 
 from core.helpers import group_only, reply, resolve_target, target_user
 from core.ranks import need
 from core.utils import disp, esc, link, owner_mention, touch, urow
 from database.db import db
 from core.durations import fmt_minutes
-from services.finance import GIFT_PAUSE_H, GIFT_VAT, gift_left, mark_gift_bought
+from services.finance import GIFT_PAUSE_H, GIFT_VAT
 from services.economy import COIN, coins_of, give_coins, shop_price
 
 
@@ -70,7 +69,7 @@ async def cmd_duels(update, context):
 
 @group_only
 async def cmd_shop(update, context):
-    from services.economy import _stars_col, biz_blocked, high_blocked, item_stars
+    from services.economy import _stars_col, biz_blocked, high_blocked, item_stars, name_stars
     _stars_col()
     items = db.execute("SELECT * FROM shop_items WHERE active=1 ORDER BY id").fetchall()
     if not items:
@@ -79,52 +78,33 @@ async def cmd_shop(update, context):
     lines = [f"🛍 <b>Магазин подарков</b>\nТвой баланс: <b>{coins_of(update.effective_user.id)}</b> {COIN}\n"]
     for it in items:
         stock = "" if it["stock"] < 0 else f" · осталось {it['stock']}"
-        st = f" · {item_stars(it)}⭐" if item_stars(it) else ""
+        stars = item_stars(it)
+        st = "" if stars and name_stars(it["name"]) == stars else (f" · {stars}⭐" if stars else " · номинал не указан")
         lock = " 🔒" if (biz_blocked(update.effective_user.id, it) or high_blocked(it)) else ""
         lines.append(f"<b>{it['id']}.</b> {esc(it['name'])} — {shop_price(it)} {COIN}{st}{stock}{lock}")
     if any(high_blocked(it) for it in items):
         lines.append("\n🔒 На время конкурса подарки от 100⭐ недоступны")
     if any(biz_blocked(update.effective_user.id, it) for it in items):
-        lines.append("\n🔒 У владельцев бизнеса нет доступа к подаркам дороже 50⭐")
+        lines.append("\n🔒 Для владельцев бизнеса нужен номинал от 1 до 50 ⭐")
     lines.append("\nКупить: «купить 1» (номер товара). Приз выдаёт владелец вручную")
     await reply(update, "\n".join(lines))
 
 
 @group_only
 async def cmd_buy(update, context):
+    from services.economy import purchase_gift
     args = list(context.args or [])
-    if not args or not args[0].isdigit():
-        return await reply(update, "Напиши: «купить 1» (номер товара из «магазин»)")
+    if len(args) != 1 or not re.fullmatch(r"[0-9]{1,18}", args[0]):
+        return await reply(update, "Укажи номер товара из магазина. Например, «купить 1».")
     me = update.effective_user
     touch(me)
-    it = db.execute("SELECT * FROM shop_items WHERE id=? AND active=1", (int(args[0]),)).fetchone()
-    if not it:
-        return await reply(update, "Нет такого товара. Список: «магазин»")
-    if it["stock"] == 0:
-        return await reply(update, "Товар закончился 😔")
-    from services.economy import HIGH_MSG, _stars_col, biz_blocked, high_blocked
-    _stars_col()
-    it = db.execute("SELECT * FROM shop_items WHERE id=?", (it["id"],)).fetchone()
-    if high_blocked(it):
-        return await reply(update, HIGH_MSG)
-    if biz_blocked(me.id, it):
-        return await reply(update, "🔒 Пока у тебя есть бизнес, доступны только подарки до 50⭐ (с указанной ценой в звёздах). Выбери подешевле")
-    left = gift_left(urow(me.id))
-    if left > 0:
-        return await reply(update, f"🎁 После покупки подарка нужна пауза: следующий можно купить через {fmt_minutes(left // 60 + 1)}")
-    bal = coins_of(me.id)
-    price = shop_price(it)
-    if bal < price:
-        return await reply(update, f"Не хватает славКоинов: нужно {price}, у тебя {bal} {COIN}")
-    db.execute("UPDATE users SET coins=coins-? WHERE user_id=?", (price, me.id))
-    if it["stock"] > 0:
-        db.execute("UPDATE shop_items SET stock=stock-1 WHERE id=?", (it["id"],))
-    cur = db.execute("INSERT INTO orders(user_id,name,item,price,created,status) VALUES(?,?,?,?,?, 'new')",
-                     (me.id, disp(me), it["name"], price, time.time()))
-    mark_gift_bought(me.id)
-    db.commit()
+    msg = update.effective_message
+    try:
+        oid, it, price = purchase_gift(me.id, disp(me), int(args[0]), msg.chat_id, msg.message_id)
+    except ValueError as exc:
+        return await reply(update, esc(str(exc)))
     await reply(update, f"✅ {link(me.id, disp(me))} купил «{esc(it['name'])}» за {price} {COIN}\n"
-                        f"Заказ <b>#{cur.lastrowid}</b>. {owner_mention()}, нужно выдать приз 🎁\n"
+                        f"Заказ <b>#{oid}</b>. {owner_mention()}, нужно выдать приз 🎁\n"
                         f"Остаток: {coins_of(me.id)} {COIN}\n"
                         f"🧾 Следующий подарок через {GIFT_PAUSE_H} ч, и все эти {GIFT_PAUSE_H} ч зарплата с налогом +{int(GIFT_VAT * 100)}% (НДС)")
 
@@ -148,10 +128,15 @@ async def cmd_item_add(update, context):
         return await reply(update, "Формат: добавить товар Мишка 500 (название, цена) "
                                    "или добавить товар Мишка 500 3 (ещё и количество)")
     name, price, stock = p
-    cur = db.execute("INSERT INTO shop_items(name,price,stock,active) VALUES(?,?,?,1)", (name, price, stock))
+    from services.economy import _stars_col, name_stars
+    _stars_col()
+    stars = name_stars(name)
+    cur = db.execute("INSERT INTO shop_items(name,price,stock,active,stars) VALUES(?,?,?,1,?)", (name, price, stock, stars))
     db.commit()
+    note = "" if stars else (f"\nУкажи номинал командой «звёзды товара {cur.lastrowid} N». "
+                             "Замени N на число звёзд.")
     await reply(update, f"✅ Товар <b>#{cur.lastrowid}</b> «{esc(name)}» — {price} {COIN}"
-                        + ("" if stock < 0 else f", количество {stock}"))
+                        + ("" if stock < 0 else f", количество {stock}") + note)
 
 
 @need("удалить товар")

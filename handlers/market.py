@@ -108,16 +108,17 @@ async def on_market_btn(update, context):
         return await q.answer("Лот уже продан или снят", show_alert=True)
     if m["seller"] == me.id:
         return await q.answer("Это твой лот", show_alert=True)
+    from services.economy import order_product, biz_blocked, high_blocked, item_stars
     try:
-        from services.economy import _stars_col, biz_blocked, high_blocked
-        _stars_col()
-        si = db.execute("SELECT * FROM shop_items WHERE name=? LIMIT 1", (m["item"],)).fetchone()
-        if high_blocked(si):
-            return await q.answer("На время конкурса подарки от 100⭐ недоступны", show_alert=True)
-        if biz_blocked(me.id, si):
-            return await q.answer("Пока у тебя есть бизнес, доступны только подарки до 50⭐ с указанной ценой", show_alert=True)
-    except Exception:
-        pass
+        si = order_product(m["order_id"], m["item"])
+    except ValueError as exc:
+        return await q.answer(str(exc), show_alert=True)
+    if high_blocked(si):
+        return await q.answer("На время конкурса подарки от 100⭐ недоступны", show_alert=True)
+    if biz_blocked(me.id, si):
+        reason = ("Для владельцев бизнеса лимит 50 ⭐." if item_stars(si)
+                  else "Не указан номинал подарка. Попроси владельца проверить товар.")
+        return await q.answer(reason, show_alert=True)
     gl = gift_left(urow(me.id))
     if gl > 0:
         return await q.answer(f"Пауза после покупки подарка ещё {gl // 3600 + 1} ч", show_alert=True)
