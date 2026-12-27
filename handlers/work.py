@@ -26,7 +26,7 @@ from services.finance import SALARY_TAX, tax_rate
 from services.economy import coins_of, give_coins
 from services.virus import is_sick, sick_for_shift
 from services.xp import give_xp
-from services.jobs import CAREER, has_business, CAREER_BONUS, MAX_SHIFTS_DAY, shown_cd, PAY_GROW_CAP, PAY_GROW_MAX, job_cd_hours, shift_xp, DELIVER, JOBS, MATH_FLAVOR, THEMED, FISH, PLACES_DOC, PLACES_SERVICE, PLACES_STATION, PLACES_TAXI, TASK_MIN, WORDS, _math_task, career_next, career_title, house_bonus_pct, job_missing, job_pay, open_task, shown_pay, tag_user
+from services.jobs import CAREER, has_business, CAREER_BONUS, MAX_SHIFTS_DAY, shown_cd, PAY_GROW_CAP, PAY_GROW_MAX, job_cd_hours, shift_xp, DELIVER, JOBS, MATH_FLAVOR, THEMED, FISH, PLACES_DOC, PLACES_SERVICE, PLACES_STATION, PLACES_TAXI, TASK_MIN, WORDS, _math_task, career_next, career_title, house_bonus_pct, job_missing, job_pay, open_task, shown_pay
 from services.miniapp import mini_enabled, mini_link, mini_open
 from services.relations import pair_of, spark_add
 
@@ -140,20 +140,17 @@ async def life_work(update, context):
         return await reply(update, f"⏳ <b>До следующей смены · {_time_label(math.ceil(left / 60))}</b>\n\nКогда перерыв закончится, напиши «работать».")
     job = row["job"]
     n = random.randint(100, 999)
-    kind, answer, target, extra = "word", "", 0, ""
+    kind, answer = "word", ""
     q = ""
     if job in DELIVER:
-        others = db.execute("SELECT * FROM users WHERE user_id!=? AND last_seen>? ORDER BY RANDOM() LIMIT 1",
-                            (me.id, time.time() - 3 * 86400)).fetchone()
-        if others:
-            kind, target = "deliver", others["user_id"]
-            tpl, phrase = DELIVER[job]
-            place = random.choice({"таксист": PLACES_TAXI, "машинист": PLACES_STATION, "стюардесса": PLACES_SERVICE}.get(job, PLACES_DOC))
-            text = tpl.format(n=n, t=tag_user(others), place=place)
-            answer = phrase
-            hint = (f"\n\nНапиши «{phrase}» или нажми кнопку «Выполнить».\n\n"
-                    f"⏳ У тебя {TASK_MIN} минут.")
-    if kind != "deliver":
+        kind = "deliver"
+        tpl, phrase = DELIVER[job]
+        place = random.choice({"таксист": PLACES_TAXI, "машинист": PLACES_STATION, "стюардесса": PLACES_SERVICE}.get(job, PLACES_DOC))
+        text = tpl.format(n=n, place=place)
+        answer = phrase
+        hint = (f"\n\nНапиши «{phrase}» или нажми кнопку «Выполнить».\n\n"
+                f"⏳ У тебя {TASK_MIN} минут.")
+    else:
         if job in MATH_FLAVOR:
             kind = "math"
             q, ans = _math_task(job)
@@ -175,7 +172,7 @@ async def life_work(update, context):
             hint = f"\n\n⏳ У тебя {TASK_MIN} минут."
     created = time.time()
     db.execute("INSERT OR REPLACE INTO job_tasks(user_id,job,kind,answer,target_id,created,expires,pay_pct) "
-               "VALUES(?,?,?,?,?,?,?,?)", (me.id, job, kind, answer, target, created,
+               "VALUES(?,?,?,?,?,?,?,?)", (me.id, job, kind, answer, 0, created,
                                           created + TASK_MIN * 60, pct))
     db.execute("UPDATE users SET last_work=? WHERE user_id=?", (time.time(), me.id))
     db.commit()
@@ -321,10 +318,6 @@ async def finish_task(bot, chat_id, uid, reply_to=None, mult=1.0, score=None):
         sparks = max(1, pay // 5)
         spark_add(pair["id"], sparks, "работа", row["name"])
         details.append(f"Искры для пары · +{sparks}")
-    if t["kind"] == "deliver" and t["target_id"]:
-        tr = urow(t["target_id"])
-        if tr:
-            details.append(f"Клиент · {link(tr['user_id'], tr['name'])}")
     try:
         from services.needs import heavy_mult, is_heavy
         if is_heavy(uid):
