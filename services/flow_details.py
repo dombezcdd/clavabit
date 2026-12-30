@@ -25,14 +25,11 @@ def _stats(label, items):
         label(x, 586, value, 37, step-20)
 
 
-def form_card(*, name, subtitle, clan, rep, facts, background, citizen=None):
+def form_card(*, name, subtitle, clan, rep, facts, background):
     im, draw, label = _canvas(background)
     label(58, 85, "Анкета", 27, 530)
-    label(52, 219 if citizen else 232, name, 92, 765, WHITE, "ExtraBold")
-    label(58, 277 if citizen else 295, subtitle, 28, 740, WHITE if background[1] else GRAY, "Regular")
-    if citizen:
-        from services.world_art import citizen_row
-        citizen_row(im, 348, citizen, bool(background[1]))
+    label(52, 232, name, 92, 765, WHITE, "ExtraBold")
+    label(58, 295, subtitle, 28, 740, WHITE if background[1] else GRAY, "Regular")
     if clan:
         label(58, 409, "Клан   ·   " + clan, 25, 535)
     label(941, 409, f"Репутация   {rep:+d}" if rep else "Репутация   0", 25, 330, "#a6c6ff", anchor="rs")

@@ -205,10 +205,7 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not msg or not user or user.is_bot or not msg.text:
         return
     from handlers.slavchan import handle_slavchan
-    from handlers.world import handle_world
     if chat.type == "private":
-        if await handle_world(update, context, msg.text):
-            return
         if msg.text.strip().lower() in PROFILES:
             return await show_profile(update)
         nft_text = request_text(msg)
@@ -255,8 +252,6 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if is_owner(user) and await handle_antispam_admin(update, context, low):
         return
     if await run_mod_shortcut(update, context, text):
-        return
-    if await handle_world(update, context, text):
         return
     from handlers.dorisui import handle as handle_dorisui
     if await handle_dorisui(update, context, low):

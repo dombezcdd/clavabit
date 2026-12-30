@@ -163,10 +163,10 @@ def flow_canvas(theme, photo):
     return im
 
 
-def progress_bar(draw, pct, y=434):
-    draw.rounded_rectangle((58, y, 941, y+9), 5, fill="#293146")
+def progress_bar(draw, pct):
+    draw.rounded_rectangle((58, 434, 941, 443), 5, fill="#293146")
     if pct:
-        draw.rounded_rectangle((58, y, 58+max(2, round(883*pct)), y+9), 5, fill="#85b1ff")
+        draw.rounded_rectangle((58, 434, 58+max(2, round(883*pct)), 443), 5, fill="#85b1ff")
 
 
 def jpeg(im):
@@ -265,13 +265,11 @@ def _medal(tier):
 
 
 def render(info, avatar=None, theme="386EF3", photo=None):
-    citizen = info.get("citizenship")
-    offset = 54 if citizen else 0
-    im = ImageOps.expand(flow_canvas(theme, photo), border=(0, 0, 0, 100+offset), fill=DARK)
+    im = ImageOps.expand(flow_canvas(theme, photo), border=(0, 0, 0, 100), fill=DARK)
     draw = ImageDraw.Draw(im)
 
     def label(x, y, text, size, color=WHITE, weight="Regular", anchor="ls"):
-        draw.text((x, y+offset), text, fill=color, font=_font(size, weight), anchor=anchor)
+        draw.text((x, y), text, fill=color, font=_font(size, weight), anchor=anchor)
 
     name = info["name"] or "Игрок"
     _avatar(im, avatar, name[0].upper()[:1])
@@ -290,25 +288,22 @@ def render(info, avatar=None, theme="386EF3", photo=None):
     sub, f = _fit(info["sub"], 26, 760, "Regular", 20)
     draw.text((57, 324), sub, fill=WHITE if photo else GRAY, font=f, anchor="ls",
               stroke_width=int(bool(photo)), stroke_fill=DARK)
-    if citizen:
-        from services.world_art import citizen_row
-        citizen_row(im, 393, citizen, bool(photo))
     pct = max(0, min(1, info["progress"]))
     label(58, 410, f"Уровень {info['level']}", 23, WHITE, "Bold")
     label(940, 410, f"{int(pct*100)}%", 23, WHITE, "Bold", "rs")
-    progress_bar(draw, pct, 434+offset)
-    draw.rounded_rectangle((50, 479+offset, 950, 565+offset), 22, fill="#191f2c")
+    progress_bar(draw, pct)
+    draw.rounded_rectangle((50, 479, 950, 565), 22, fill="#191f2c")
     tag = info.get("personal") or ""
     label(76, 531, "#" if tag else "Тег", 27, "#91bcff", "Bold")
     tag_text, font = _fit(tag or "не выбран", 28, 380, "Bold", 20)
-    draw.text((104 if tag else 136, 531+offset), tag_text, font=font, anchor="ls", fill=WHITE if tag else GRAY)
-    draw.line((513, 500+offset, 513, 544+offset), fill="#384154", width=2)
+    draw.text((104 if tag else 136, 531), tag_text, font=font, anchor="ls", fill=WHITE if tag else GRAY)
+    draw.line((513, 500, 513, 544), fill="#384154", width=2)
     label(546, 530, "Награды", 23, GRAY, "Bold")
     amount, font = _fit(str(info.get("award_count", 0)), 28, 78, "Bold", 16)
-    draw.text((663, 532+offset), amount, font=font, anchor="ls", fill=WHITE)
+    draw.text((663, 532), amount, font=font, anchor="ls", fill=WHITE)
     for i, tier in enumerate(info.get("medals", [])[:3]):
         badge = _medal(tier)
-        im.paste(badge, (868 - 62*i, 490+offset), badge)
+        im.paste(badge, (868 - 62*i, 490), badge)
     rep = info["rep"]
     count = info["voters"]
     stats = [(57, 237, "Репутация", f"{rep:+d}" if rep else "0", f"Оценили: {count}"),
@@ -318,7 +313,7 @@ def render(info, avatar=None, theme="386EF3", photo=None):
     for x, width, title, value, desc in stats:
         label(x, 624, title, 21, GRAY, "Bold")
         value, f = _fit(value, 47, width, "Bold", 20)
-        draw.text((x-2, 685+offset), value, font=f, fill=WHITE, anchor="ls")
+        draw.text((x-2, 685), value, font=f, fill=WHITE, anchor="ls")
         label(x, 725, desc, 18, GRAY)
-    _shape(im, "heart", 204, 616+offset)
+    _shape(im, "heart", 204, 616)
     return jpeg(im)
