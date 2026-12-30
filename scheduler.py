@@ -32,6 +32,11 @@ async def tick(app):
     db.execute("DELETE FROM chat_warns WHERE until<=?", (time.time(),))
     db.execute("DELETE FROM reports WHERE chat_id IS NOT NULL AND created<?", (time.time() - 30 * 86400,))
     db.commit()
+    try:
+        from services.world_press import world_tick
+        await world_tick(bot)
+    except Exception:
+        log.exception("World · планировщик")
     from handlers.chat_activity import activity_tick
     from handlers.hub import reminders
     from handlers.nickpromo import weekly_tick

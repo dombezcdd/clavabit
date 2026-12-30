@@ -111,6 +111,8 @@ async def _form(update):
     from handlers.finance import _send_photo
     from services.profile_flow import background
     from services.flow_details import form_card
+    from services.world_art import citizenship
+    citizen = citizenship(update.effective_chat.id, t.id)
     name = r["nick"] or r["name"] or "Участник"
     sub = "   ·   ".join(filter(None, ("@" + r["username"] if r["username"] else "", r["ztitle"])))
     facts = []
@@ -125,6 +127,8 @@ async def _form(update):
         if r[col]:
             lines.append(f"{lab} · {esc(r[col])}")
     lines.extend(f"{label} · {esc(value)}" for label, value in facts)
+    if citizen:
+        lines.append(f"Гражданство · {esc(citizen['name'])} · {esc(citizen['role'])}")
     if c:
         lines.append(f"Клан · «{esc(c['name'])}»")
     if len(lines) == 2 and t.id == update.effective_user.id:
@@ -137,7 +141,8 @@ async def _form(update):
     try:
         async with _form_render:
             data = await asyncio.to_thread(form_card, name=name, subtitle=sub, clan=c["name"] if c else "",
-                                           rep=r["rep"] or 0, facts=facts, background=background(t.id))
+                                           rep=r["rep"] or 0, facts=facts, background=background(t.id),
+                                           citizen=citizen)
     except Exception:
         log.exception("Не удалось создать анкету")
         await reply(update, caption)

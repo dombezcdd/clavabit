@@ -180,6 +180,9 @@ def main():
     app.add_handler(CallbackQueryHandler(art_button, pattern=r"^doi:"))
     from handlers.party import button as party_button
     app.add_handler(CallbackQueryHandler(party_button, pattern=r"^party:"))
+    from handlers.world import on_world_button, world_command
+    app.add_handler(CommandHandler("world", world_command))
+    app.add_handler(CallbackQueryHandler(on_world_button, pattern=r"^cw:"))
     app.add_handler(CommandHandler("settings", cmd_settings))
     app.add_handler(CommandHandler("today", cmd_today))
     for name, fn in (
@@ -250,7 +253,7 @@ def main():
     from handlers.joinreq import on_join_request
     from telegram.ext import ChatJoinRequestHandler
     app.add_handler(ChatJoinRequestHandler(on_join_request))
-    from handlers.draw import on_webapp_data
+    from handlers.world import on_webapp_data
     app.add_handler(MessageHandler(filters.StatusUpdate.WEB_APP_DATA, on_webapp_data))
     from handlers.codeword import on_business_message
     from telegram.ext import TypeHandler

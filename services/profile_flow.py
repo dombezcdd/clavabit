@@ -75,7 +75,9 @@ async def card(bot, uid, draft=None, *, frame=None, chat_id=None):
     info = data(uid)
     from services.profile_tags import current, TAGS
     from services.awards import overview
+    from services.world_art import citizenship
     from config import CHAT_ID, ALLOWED
+    info["citizenship"] = citizenship(chat_id, uid)
     key = current(urow(uid))
     info["personal"] = TAGS[key].split(" ", 1)[1] if key else ""
     info["award_count"], info["medals"] = overview(chat_id if chat_id in ALLOWED else CHAT_ID, uid)
