@@ -4,7 +4,8 @@
 from config import OWNER_USERNAME
 from core.helpers import reply, resolve_target, why_no_target
 from core.ranks import ADMIN_TITLES, DEFAULT_RANKS, MAX_RANK, need, rank_title, required_rank
-from core.utils import esc, link, urow
+from core.ranks import MOD_ACTIONS, set_mod_rank
+from core.utils import is_owner, esc, link, urow
 from database.db import db
 from database.state import state_get
 
@@ -59,7 +60,7 @@ async def cmd_access(update, context):
             lines.append(f"• {k} · {required_rank(k)} ({rank_title(required_rank(k))})")
         lines.append("\nИзменить: «дк мут 2». Выдать ранг человеку: «повысить 2» ответом на сообщение.")
         return await reply(update, "\n".join(lines))
-    if len(args) < 2 or not args[-1].isdigit():
+    if len(args) < 2 or args[-1] not in tuple("12345678"):
         return await reply(update, "Формат: «дк мут 2» (название команды и ранг от 1 до 8).")
     key, rank = " ".join(args[:-1]), int(args[-1])
     if key not in DEFAULT_RANKS:
@@ -67,6 +68,11 @@ async def cmd_access(update, context):
                            ", ".join(DEFAULT_RANKS))
     if not 1 <= rank <= MAX_RANK:
         return await reply(update, "Ранг должен быть от 1 до 8.")
+    if key in MOD_ACTIONS:
+        if not is_owner(update.effective_user):
+            return await reply(update, "Ранги модерации меняет только владелец.")
+        set_mod_rank(update.effective_user, key, rank)
+        return await reply(update, f"✅ {key.capitalize()} · с ранга {rank}")
     db.execute("INSERT INTO cmd_access(cmd,rank) VALUES(?,?) "
                "ON CONFLICT(cmd) DO UPDATE SET rank=excluded.rank", (key, rank))
     db.commit()

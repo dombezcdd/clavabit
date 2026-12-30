@@ -53,7 +53,7 @@ from handlers.life import handle_life
 from handlers.media_admin import cmd_pic_add, cmd_pic_clear, cmd_pic_list
 from handlers.menu import cmd_doc_update, private_menu
 from handlers.minigames import cmd_coin, cmd_dice, cmd_slots
-from handlers.moderation import cmd_member_card, cmd_my_rights, cmd_admin, cmd_award, cmd_ban, cmd_mute, cmd_mutelist, cmd_question, cmd_quiz, cmd_stat, cmd_tag, cmd_topwords, cmd_unban, cmd_unmute, cmd_untag, cmd_warn, cmd_warns, cmd_unwarn
+from handlers.moderation import cmd_kick, cmd_member_card, cmd_my_rights, cmd_admin, cmd_award, cmd_ban, cmd_mute, cmd_mutelist, cmd_question, cmd_quiz, cmd_stat, cmd_tag, cmd_topwords, cmd_unban, cmd_unmute, cmd_untag, cmd_warn, cmd_warns, cmd_unwarn
 from handlers.nft import PROFILES, request_text, handle_nft, show_profile
 from handlers.profiles import cmd_month, cmd_quests, cmd_quiztop, cmd_top, cmd_week
 from handlers.ranks_admin import cmd_access, cmd_admins, cmd_demote, cmd_promote
@@ -91,6 +91,7 @@ ADMIN_ALIASES = {
     "мут": (cmd_mute, "мут", 15), "размут": (cmd_unmute, "размут", 1),
     "варн": (cmd_warn, "варн", 15), "снять варн": (cmd_unwarn, "снять варн", 2), "варны": (cmd_warns, "варны", 1),
     "список мута": (cmd_mutelist, "список мута", 0), "муты": (cmd_mutelist, "список мута", 0),
+    "кик": (cmd_kick, "кик", 1),
     "бан": (cmd_ban, "бан", 8), "разбан": (cmd_unban, "разбан", 1),
     "тег": (cmd_tag, "тег", 5), "снять тег": (cmd_untag, "снять тег", 0),
     "статистика": (cmd_stat, "статистика", 0), "слова дня": (cmd_topwords, "слова дня", 0),
@@ -127,6 +128,7 @@ MOD_SHORTCUTS = {
     "!права": (cmd_my_rights, "админка", 0),
     "мои права": (cmd_my_rights, "админка", 0),
     "!админка": ADMIN_ALIASES["админка"],
+    "!кик": ADMIN_ALIASES["кик"], "!бан": ADMIN_ALIASES["бан"],
     "!мут": ADMIN_ALIASES["мут"], "!размут": ADMIN_ALIASES["размут"],
     "!муты": ADMIN_ALIASES["муты"],
     "!варн": ADMIN_ALIASES["варн"], "!пред": ADMIN_ALIASES["варн"],
@@ -206,6 +208,9 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     from handlers.slavchan import handle_slavchan
     if chat.type == "private" or chat.id in ALLOWED:
+        if msg.text.strip().lower() == "ранги" and is_owner(user):
+            from handlers.mod_panel import show
+            return await show(update, context)
         from handlers.nft_shop import manage, cmd_nftshop
         if " ".join(msg.text.casefold().split()) in ("магазин нфт", "магазин nft"):
             return await cmd_nftshop(update,context)
@@ -243,6 +248,8 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = msg.text.strip()
     low = text.lower()
 
+    if low == "админка":
+        return await cmd_admin(update, context)
     if text and low.split(maxsplit=1)[0] in ("репорт", "жалоба", "report"):
         set_args(context, text.split()[1:])
         return await cmd_report(update, context)

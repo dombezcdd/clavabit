@@ -10,7 +10,7 @@ from core.command_errors import report
 
 from telegram import ChatPermissions
 
-from content.texts import ADMIN_HELP
+from handlers.mod_panel import show, notify
 from core.durations import UNITS, fmt_minutes, parse_duration
 from core.helpers import reply, resolve_target, why_no_target
 from core.ranks import can_act_on, need, rank_of, rank_of_id, rank_title, required_rank, has_rank, DEFAULT_RANKS, FIXED_8
@@ -24,14 +24,7 @@ from services.summary import send_summary
 @need("админка")
 @themed("mod")
 async def cmd_admin(update, context):
-    await reply(update, ADMIN_HELP + "\n\n<b>Быстрые команды</b>\n"
-                "«!кто @ник» · ранг и ограничения\n"
-                "«!права» · твои команды\n"
-                "«!мут @ник 1ч 30м флуд» · ограничить сообщения\n"
-                "«!пред @ник спам» · выдать варн\n"
-                "«!преды @ник» · показать варны\n"
-                "«-варн @ник» · снять последний варн\n\n"
-                "Вместо @ника можно ответить на сообщение.")
+    await show(update, context)
 
 
 def _clock(ts):
@@ -41,17 +34,7 @@ def _clock(ts):
 @need("админка")
 @themed("mod")
 async def cmd_my_rights(update, context):
-    actor = update.effective_user
-    level = rank_of(actor)
-    keys = sorted(set(DEFAULT_RANKS) | FIXED_8)
-    allowed = [key for key in keys if has_rank(actor, key)]
-    lines = [f"<b>Мои права</b> · {level}/8", esc(rank_title(level)), "",
-             "Доступные команды по минимальному рангу"]
-    for n in range(1, level+1):
-        names = [esc(k) for k in allowed if required_rank(k)==n]
-        if names:
-            lines.append(f"<b>{n}</b> · " + ", ".join(names))
-    await reply(update, "\n".join(lines))
+    await show(update, context)
 
 
 @need("админка")
@@ -132,6 +115,8 @@ async def cmd_mute(update, context):
             until_date=int(until))
     except Exception as e:
         return await report(update, context.bot, e, "Выдача мута")
+    await notify(context, update.effective_chat, "Мут", uid, name, f"{disp(actor)} ({actor.id})",
+                 reason, fmt_minutes(minutes) + " · до " + _clock(until))
     db.execute("INSERT OR REPLACE INTO chat_mutes(chat_id,user_id,name,until,reason,by_name,created) "
                "VALUES(?,?,?,?,?,?,?)", (update.effective_chat.id, uid, name, until, reason, disp(actor), time.time()))
     db.commit()
@@ -177,10 +162,29 @@ async def cmd_mutelist(update, context):
     await reply(update, "\n".join(lines))
 
 
+@need("кик")
+@themed("mod")
+async def cmd_kick(update, context):
+    uid, name, rest, err = _target(update, list(context.args or []))
+    if err or not uid or rest:
+        return await reply(update, err or "Ответь «кик» на сообщение или напиши «кик @ник».")
+    if not can_act_on(update.effective_user, uid):
+        return await reply(update, _rank_error(update.effective_user, uid))
+    cid = update.effective_chat.id
+    try:
+        member = await context.bot.get_chat_member(cid, uid)
+        if member.status != "member":
+            return await reply(update, "Кик доступен только для обычных участников без ограничений.")
+        await context.bot.unban_chat_member(cid, uid, only_if_banned=False)
+    except Exception as e:
+        return await report(update, context.bot, e, "Кик")
+    await reply(update, f"{link(uid, name)} исключён из чата. Вернуться можно по приглашению.")
+
+
 @need("бан")
 @themed("mod")
 async def cmd_ban(update, context):
-    uid, name, rest, err = resolve_target(update, list(context.args or []))
+    uid, name, rest, err = _target(update, list(context.args or []))
     if err:
         return await reply(update, err)
     if not uid:
@@ -190,6 +194,9 @@ async def cmd_ban(update, context):
         return await reply(update, _rank_error(update.effective_user, uid))
     try:
         await context.bot.ban_chat_member(update.effective_chat.id, uid)
+        actor = update.effective_user
+        await notify(context, update.effective_chat, "Бан", uid, name,
+                     f"{disp(actor)} ({actor.id})", " ".join(rest)[:200])
         db.execute("DELETE FROM chat_mutes WHERE chat_id=? AND user_id=?", (update.effective_chat.id, uid))
         db.commit()
         await reply(update, f"⛔ <b>Участник заблокирован</b>\n\n{link(uid, name)}")
@@ -350,6 +357,8 @@ async def cmd_warn(update, context):
         try:
             await context.bot.restrict_chat_member(update.effective_chat.id, uid, ChatPermissions.no_permissions(),
                                                    until_date=int(until))
+            await notify(context, update.effective_chat, "Мут", uid, name,
+                         f"Автомут · {disp(actor)} ({actor.id})", f"{WARN_LIMIT} варна", fmt_minutes(WARN_MUTE_MIN))
             db.execute("INSERT OR REPLACE INTO chat_mutes(chat_id,user_id,name,until,reason,by_name,created) VALUES(?,?,?,?,?,?,?)",
                        (cid, uid, name, until, f"{WARN_LIMIT} варна", disp(actor), time.time()))
             db.execute("DELETE FROM chat_warns WHERE chat_id=? AND user_id=?", (cid, uid))

@@ -211,6 +211,12 @@ def main():
     ):
         app.add_handler(CommandHandler(name, fn))
     from telegram.ext import ChatMemberHandler
+    from handlers.mod_panel import click, changed, show
+    from handlers.moderation import cmd_kick
+    app.add_handler(CommandHandler("kick", cmd_kick))
+    app.add_handler(CommandHandler("ranks", show))
+    app.add_handler(CallbackQueryHandler(click, pattern=r"^mod:"))
+    app.add_handler(ChatMemberHandler(changed, ChatMemberHandler.CHAT_MEMBER), group=-4)
     from handlers.antispam import moderate, joined, on_guard
     app.add_handler(MessageHandler(filters.UpdateType.MESSAGE & ~filters.StatusUpdate.ALL, moderate), group=-3)
     app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, joined), group=-3)

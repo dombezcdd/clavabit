@@ -134,6 +134,8 @@ async def moderate(update, context):
         except TelegramError:
             await issue(bot,cid,"Не удалось ограничить отправку сообщений")
             raise ApplicationHandlerStop
+        from handlers.mod_panel import notify as mod_notify
+        await mod_notify(context, chat, "Мут", uid, disp(user), "Антиспам", reason, f"{seconds//60} мин")
     guard.record(cid,uid,stage,now,disp(user),reason)
     if rule=="ladder":
         try:
@@ -144,7 +146,8 @@ async def moderate(update, context):
             log.exception("Не удалось обновить очки конкурса")
     action = ("","предупреждение. За повтор в течение 6 часов будет мут на 5 минут",
               "мут на 5 минут","мут на 30 минут")[stage]
-    await notify(bot,cid,f"{disp(user)} · ID {uid}\n{reason} · {action}")
+    if stage == 1:
+        await notify(bot,cid,f"{disp(user)} · ID {uid}\n{reason} · {action}")
     try:
         await bot.send_message(cid, f"🛡 {user.mention_html()}, {reason.lower()} · {action}.",
                                parse_mode="HTML", message_thread_id=msg.message_thread_id if msg.is_topic_message else None)

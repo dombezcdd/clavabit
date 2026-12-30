@@ -12,7 +12,21 @@ from database.state import state_get
 
 # ---------- ранги админов и права на команды ----------
 # с какого ранга доступна команда (меняется: «дк мут 2»). Владелец всегда 8.
+MOD_ACTIONS = ("варн", "мут", "бан", "кик")
+
+
+def set_mod_rank(user, key, level):
+    if not is_owner(user):
+        raise PermissionError
+    if key not in MOD_ACTIONS or not 1 <= level <= 8:
+        raise ValueError
+    db.execute("INSERT INTO cmd_access(cmd,rank) VALUES(?,?) "
+               "ON CONFLICT(cmd) DO UPDATE SET rank=excluded.rank", (key, level))
+    db.commit()
+
+
 DEFAULT_RANKS = {
+    "кик": 2,
     "админка": 1, "админы": 1, "мут": 1, "размут": 1, "список мута": 1,
     "варн": 1, "снять варн": 1, "варны": 1, "бан": 2, "разбан": 2, "статистика": 2, "слова дня": 2,
     "тег": 3, "снять тег": 3,
@@ -43,7 +57,8 @@ MAX_RANK = 8
 
 
 def rank_of_id(uid):
-    oid = state_get("owner_id")
+    from config import OWNER_ID
+    oid = OWNER_ID or state_get("owner_id")
     if oid and str(uid) == oid:
         return MAX_RANK
     r = db.execute("SELECT arank FROM users WHERE user_id=?", (uid,)).fetchone()
