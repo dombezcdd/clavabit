@@ -12,7 +12,7 @@ from config import BASE, BOT_VERSION, CHAT_ID, OWNER_USERNAME, TEST_CHAT_ID, TOK
 from database.state import state_get
 from handlers.miniapp import cmd_play
 from handlers.monopoly import cmd_monopoly, on_mono_btn
-from handlers.basic import cmd_help, cmd_id, cmd_start
+from handlers.basic import cmd_help, cmd_id, cmd_start, cmd_menu
 from handlers.chat_admin import on_new_members
 from handlers.dates_gifts import on_date_btn, on_gift_btn
 from handlers.duel import cmd_duel, on_challenge_btn
@@ -84,6 +84,10 @@ async def post_init(app):
     setup_awards()
     from services.chat_guard import setup as setup_guard
     setup_guard()
+    from services.member_tags import setup as setup_tags
+    setup_tags()
+    from services.nft_shop import setup as setup_nft_shop
+    setup_nft_shop()
     me = await app.bot.get_me()
     try:
         from services.premoji import setup as premoji_setup
@@ -179,11 +183,18 @@ def main():
     from handlers.dorisui import button as art_button
     app.add_handler(CallbackQueryHandler(art_button, pattern=r"^doi:"))
     from handlers.party import button as party_button
+    from handlers.nft_shop import cmd_nftshop, button as nft_store_button
+    app.add_handler(CommandHandler(["nftshop","shopnft"],cmd_nftshop))
+    app.add_handler(CallbackQueryHandler(nft_store_button,pattern=r"^nshop:"))
+    from handlers.shop_view import button as shop_button
+    app.add_handler(CallbackQueryHandler(shop_button, pattern=r"^shop:(open|buy|back):"))
+    from handlers.game_cover import rules as games_info
+    app.add_handler(CallbackQueryHandler(games_info, pattern=r"^gamesinfo:list$"))
     app.add_handler(CallbackQueryHandler(party_button, pattern=r"^party:"))
     app.add_handler(CommandHandler("settings", cmd_settings))
     app.add_handler(CommandHandler("today", cmd_today))
     for name, fn in (
-        ("start", cmd_start), ("help", cmd_help), ("id", cmd_id), ("me", cmd_me),
+        ("start", cmd_start), ("menu", cmd_menu), ("help", cmd_help), ("id", cmd_id), ("me", cmd_me),
         ("top", cmd_top), ("week", cmd_week), ("month", cmd_month),
         ("quiztop", cmd_quiztop), ("play", cmd_play), ("monopoly", cmd_monopoly), ("quests", cmd_quests), ("coin", cmd_coin),
         ("slots", cmd_slots), ("dice", cmd_dice), ("duel", cmd_duel),
@@ -268,6 +279,9 @@ def main():
     from handlers.referral import on_ref_btn
     app.add_handler(CallbackQueryHandler(on_ref_btn, pattern=r"^rf:"))
     app.add_handler(CallbackQueryHandler(on_pb_btn, pattern=r"^pb:"))
+    from handlers import member_tags
+    app.add_handler(CallbackQueryHandler(member_tags.callback, pattern=r"^mytag:"))
+    app.add_handler(CommandHandler("paysupport", member_tags.support))
     app.add_handler(CallbackQueryHandler(on_pay_btn, pattern=r"^pay:"))
     app.add_handler(PreCheckoutQueryHandler(on_precheckout))
     app.add_handler(MessageHandler(filters.SUCCESSFUL_PAYMENT, on_paid))

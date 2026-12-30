@@ -121,6 +121,7 @@ async def moderate(update, context):
         raise ApplicationHandlerStop
     stage = guard.next_stage(cid,uid,now)
     if not stage:
+        guard.reset_window(cid,uid)
         raise ApplicationHandlerStop
     reason = guard.RULES[rule]
     if stage>1:

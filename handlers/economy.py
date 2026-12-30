@@ -69,25 +69,8 @@ async def cmd_duels(update, context):
 
 @group_only
 async def cmd_shop(update, context):
-    from services.economy import _stars_col, biz_blocked, high_blocked, item_stars, name_stars
-    _stars_col()
-    items = db.execute("SELECT * FROM shop_items WHERE active=1 ORDER BY id").fetchall()
-    if not items:
-        return await reply(update, "🛍 Магазин пока пуст. Админы добавят товары командой "
-                                   "«добавить товар Название цена»")
-    lines = [f"🛍 <b>Магазин подарков</b>\nТвой баланс: <b>{coins_of(update.effective_user.id)}</b> {COIN}\n"]
-    for it in items:
-        stock = "" if it["stock"] < 0 else f" · осталось {it['stock']}"
-        stars = item_stars(it)
-        st = "" if stars and name_stars(it["name"]) == stars else (f" · {stars}⭐" if stars else " · номинал не указан")
-        lock = " 🔒" if (biz_blocked(update.effective_user.id, it) or high_blocked(it)) else ""
-        lines.append(f"<b>{it['id']}.</b> {esc(it['name'])} — {shop_price(it)} {COIN}{st}{stock}{lock}")
-    if any(high_blocked(it) for it in items):
-        lines.append("\n🔒 На время конкурса подарки от 100⭐ недоступны")
-    if any(biz_blocked(update.effective_user.id, it) for it in items):
-        lines.append("\n🔒 Для владельцев бизнеса нужен номинал от 1 до 50 ⭐")
-    lines.append("\nКупить: «купить 1» (номер товара). Приз выдаёт владелец вручную")
-    await reply(update, "\n".join(lines))
+    from handlers.shop_view import storefront
+    return await storefront(update)
 
 
 @group_only
@@ -114,7 +97,7 @@ def _parse_item(args):
     a = list(args)
     stock = -1
     if len(a) >= 3 and a[-1].isdigit() and a[-2].isdigit():
-        stock = int(a.pop())
+        a.pop()  # Совместимость со старой командой с количеством
     if len(a) >= 2 and a[-1].isdigit():
         price = int(a.pop())
         return " ".join(a)[:60], price, stock
@@ -126,7 +109,7 @@ async def cmd_item_add(update, context):
     p = _parse_item(context.args or [])
     if not p or p[1] < 1:
         return await reply(update, "Формат: добавить товар Мишка 500 (название, цена) "
-                                   "или добавить товар Мишка 500 3 (ещё и количество)")
+                                   "Количество не ограничено.")
     name, price, stock = p
     from services.economy import _stars_col, name_stars
     _stars_col()
@@ -136,7 +119,7 @@ async def cmd_item_add(update, context):
     note = "" if stars else (f"\nУкажи номинал командой «звёзды товара {cur.lastrowid} N». "
                              "Замени N на число звёзд.")
     await reply(update, f"✅ Товар <b>#{cur.lastrowid}</b> «{esc(name)}» — {price} {COIN}"
-                        + ("" if stock < 0 else f", количество {stock}") + note)
+                        + note)
 
 
 @need("удалить товар")

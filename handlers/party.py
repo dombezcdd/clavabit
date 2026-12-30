@@ -213,10 +213,16 @@ async def handle_party(update,context,low):
     word = normal(low)
     if word in GAME_LIST_WORDS:
         keys = [[B(TITLE,callback_data="party:start:phrase")], *games_kb().inline_keyboard]
-        await msg.reply_text("🎮 Мини-игры\n\n"
-                             "Выбери игру кнопкой. В «Продолжи фразу» вы сами придумываете "
-                             "варианты, а чат голосует за лучший.\n\n"
-                             "🏆 топ игр  ·  🛑 стоп игра", reply_markup=K(keys))
+        from handlers.game_cover import show
+        keyboard = K(keys)
+
+        async def fallback():
+            await msg.reply_text("🎮 Мини-игры\n\n"
+                                 "Выбери игру кнопкой. В «Продолжи фразу» вы сами придумываете "
+                                 "варианты, а чат голосует за лучший.\n\n"
+                                 "🏆 топ игр  ·  🛑 стоп игра", reply_markup=keyboard)
+
+        await show(msg, keyboard, fallback)
         return True
     if word not in COMMANDS and not current(chat):
         return False

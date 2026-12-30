@@ -205,6 +205,12 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not msg or not user or user.is_bot or not msg.text:
         return
     from handlers.slavchan import handle_slavchan
+    if chat.type == "private" or chat.id in ALLOWED:
+        from handlers.nft_shop import manage, cmd_nftshop
+        if " ".join(msg.text.casefold().split()) in ("магазин нфт", "магазин nft"):
+            return await cmd_nftshop(update,context)
+        if await manage(update):
+            return
     if chat.type == "private":
         if msg.text.strip().lower() in PROFILES:
             return await show_profile(update)
@@ -266,6 +272,9 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return await last_word(update, text)
     if await handle_reputation(update, context, text):
         return
+    if low in ("меню", "главное меню"):
+        from handlers.basic import cmd_menu
+        return await cmd_menu(update, context)
     hub_page = {"сегодня": "today", "мой день": "today", "настройки": "settings",
                 "моя репутация": "rep", "значки": "badges",
                 "мои значки": "badges", "рекорды": "records", "мои рекорды": "records",

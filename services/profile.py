@@ -37,7 +37,11 @@ async def build_profile(bot, row):
     tag = f"<b>{esc(row['tag'])}</b>\n" if (row["tag"] or "").strip() else ""
     from services.profile_tags import TAGS, current
     personal = current(row)
-    if personal:
+    from services.member_tags import current as paid_tag
+    custom = paid_tag(uid)
+    if custom:
+        tag = f"<b>{esc(custom)}</b>\n" + tag
+    elif personal:
         tag = f"<b>{TAGS[personal]}</b>\n" + tag
     st = row["streak"] if row["last_day"] in (d, (now() - timedelta(days=1)).strftime(FMT)) else 0
     ar = rank_of_id(uid)

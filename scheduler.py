@@ -37,7 +37,8 @@ async def tick(app):
     from handlers.nickpromo import weekly_tick
     from handlers.contest import contest_tick
     from handlers.crypto import crypto_tick
-    for sub in (activity_tick, reminders, monopoly_tick, clan_tick, court_tick, bday_tick, stocks_tick, weekly_tick, contest_tick, crypto_tick):
+    from handlers.member_tags import tick as tag_tick
+    for sub in (tag_tick, activity_tick, reminders, monopoly_tick, clan_tick, court_tick, bday_tick, stocks_tick, weekly_tick, contest_tick, crypto_tick):
         try:                                   # сбой одной части не должен ронять остальной планировщик
             await sub(bot)
         except Exception:
@@ -128,7 +129,7 @@ async def send_all(bot, text, **kw):
 
 def social_buttons():
     return InlineKeyboardMarkup([[
-        InlineKeyboardButton("🎵 TikTok", url="https://www.tiktok.com/@slava.gram?is_from_webapp=1&sender_device=pc"),
+        InlineKeyboardButton("🎵 TikTok", url="https://www.tiktok.com/@slava.ton"),
         InlineKeyboardButton("💬 @bloya", url="https://t.me/bloya"),
     ]])
 

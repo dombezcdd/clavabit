@@ -1,6 +1,7 @@
 """Короткие окна по участнику и чату. Текст сообщений не сохраняется."""
 from collections import deque
 import re
+import unicodedata
 from core.antispam import is_meaningful
 from database.db import db
 from database.state import state_get, state_set
@@ -44,6 +45,39 @@ def join(chat, users, now):
     return False
 
 
+_LIST = re.compile(r"^(?:[•*+\-–]|\d{1,3}[.)])\s+\S")
+_IGNORABLE = re.compile("[\\u200b-\\u200f\\u2060\\ufeff\\ufe0f]")
+
+
+_MENU_COMMANDS = frozenset({
+    "работать", "моя работа", "отн", "профиль", "мой профиль", "мини игры",
+    "мини-игры", "помощь", "команды", "настройки", "клан", "магазин", "магазин нфт", "магазин nft", "донат", "топ",
+})
+_URL = re.compile(r"^(?:https?://|t\.me/|www\.)", re.I)
+
+
+def repeat_key(text, reply=False):
+    clean = _IGNORABLE.sub("", unicodedata.normalize("NFKC", text)).casefold()
+    if not clean or clean.startswith("/") or clean in _MENU_COMMANDS:
+        return None
+    words = re.findall(r"[^\W_]+",clean)
+    if not words:
+        return hash(clean)
+    # Acknowledging a message is common in a busy discussion.
+    if reply and len(words)==1 and len(words[0])<=6:
+        return None
+    if _URL.match(clean) or "://" in clean or "t.me/" in clean or any(ch.isdigit() for ch in clean):
+        return hash(" ".join(clean.split()))
+    return hash(" ".join(words))
+
+
+def ladder_lines(text):
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if len(lines)<5 or sum(bool(_LIST.match(x) or _URL.match(x)) for x in lines)>=len(lines)*.8:
+        return False
+    return sum(len(x.split())<=2 and len(x)<=12 for x in lines)>=.8*len(lines)
+
+
 def detect(chat, uid, msg, now, off):
     global last_cleanup
     if now-last_cleanup > 60:
@@ -56,7 +90,8 @@ def detect(chat, uid, msg, now, off):
     text = (msg.text or msg.caption or "").strip()
     kind = "sticker" if msg.sticker else "gif" if msg.animation else "other"
     short = (msg.text and not msg.reply_to_message and len(text)<=20
-             and len(text.split())<=2 and not text.startswith(("/", ".")))
+             and len(text.split())<=2 and not text.startswith(("/", "."))
+             and not _URL.match(text) and text.casefold() not in _MENU_COMMANDS)
     old, num, start = series.get(chat, (None, 0, now))
     if not short or old != uid or now-start >= 25:
         num, start = 0, now
@@ -68,7 +103,7 @@ def detect(chat, uid, msg, now, off):
     if msg.media_group_id and any(e[4] == msg.media_group_id for e in history):
         return
     norm = " ".join(text.casefold().split())
-    key = hash(norm) if norm and not norm.startswith(("/", ".")) else None
+    key = repeat_key(text, bool(msg.reply_to_message))
     letters = re.sub("[^а-яёa-z]", "", norm)
     junk = (len(letters)>=8 and not is_meaningful(norm) and
             (len(set(letters))<=3 or re.fullmatch(r"(.{1,3})\1{2,}",letters)
@@ -88,9 +123,7 @@ def detect(chat, uid, msg, now, off):
     if "flood" not in off and len(burst)>=7:
         return "flood"
     if "ladder" not in off and msg.text:
-        lines = [line.strip() for line in text.splitlines() if line.strip()]
-        if ((short and num+1 >= 5) or (len(lines)>=5 and
-                sum(len(l.split())<=2 and len(l)<=12 for l in lines)>=0.8*len(lines))):
+        if (short and num+1 >= 5) or ladder_lines(text):
             return "ladder"
 
 
@@ -113,7 +146,11 @@ def record(chat, uid, stage, now, name, reason):
             db.execute("""INSERT OR REPLACE INTO chat_mutes
                 (chat_id,user_id,name,until,reason,by_name,created) VALUES(?,?,?,?,?,?,?)""",
                 (chat,uid,name,until,reason,"Антиспам",now))
-    if stage>1:
-        events.pop((chat,uid),None)
+    reset_window(chat, uid)
+
+
+def reset_window(chat, uid):
+    # Один и тот же всплеск не должен считаться новым нарушением.
+    events.pop((chat,uid),None)
     if series.get(chat,(None,))[0] == uid:
         series.pop(chat,None)

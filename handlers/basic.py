@@ -10,6 +10,12 @@ from handlers.miniapp import claim_from_start
 async def cmd_start(update, context):
     private = update.effective_chat.type == "private"
     args = getattr(context, "args", None) or []
+    if private and args and args[0] == "donat":
+        from handlers.member_tags import menu
+        return await menu(update, context)
+    if private and args and args[0] == "mytag":
+        from handlers.member_tags import terms
+        return await terms(update, context)
     if private and args and (args[0] == "exchange" or args[0].startswith("exchange_")):
         from handlers.finance import exchange_private
         return await exchange_private(update, context, args[0].partition("_")[2])
@@ -31,7 +37,23 @@ async def cmd_start(update, context):
         from handlers.referral import register_from_start
         if await register_from_start(update, context, args[0]):
             return
-    await update.effective_message.reply_text(START_TEXT, reply_markup=menu_kb() if private else None)
+    return await cmd_menu(update, context)
+
+
+async def cmd_menu(update, context):
+    from handlers.game_cover import VIDEO, show
+    from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+    chat = update.effective_chat
+    msg = update.effective_message
+    if chat.type == "private":
+        keyboard = menu_kb()
+    elif chat.id in ALLOWED:
+        keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(
+            "Открыть меню ↗", url=f"https://t.me/{context.bot.username}?start=menu")]])
+    else:
+        return await msg.reply_text(START_TEXT)
+    return await show(msg, keyboard, lambda: msg.reply_text(START_TEXT, reply_markup=keyboard),
+                      video=VIDEO.with_name("menu.mp4"), caption=START_TEXT)
 
 
 async def cmd_help(update, context):

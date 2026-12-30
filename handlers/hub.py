@@ -88,9 +88,14 @@ async def show(update, context, page="help"):
     if page == "tags":
         touch(user)
         row = urow(uid)
+        from services.member_tags import current as paid_tag
+        custom = paid_tag(uid)
         selected, locked = current_tag(row), tag_locks(row)
         text = "<b>Мои теги</b>\n\n" + ("Сейчас · " + TAGS[selected] if selected else "Тег пока не выбран")
         text += "\nВыбери один тег. Он появится под именем при следующем открытии профиля."
+        if custom:
+            text = f"<b>Мои теги</b>\n\nСейчас · {custom}\nВ профиле и основном чате."
+            return await present(update, text, K([[B("⭐ Донат ↗", url=f"https://t.me/{bot.username}?start=donat")]]), edit=edit)
         if locked:
             text += "\n\n" + "\n".join(f"{TAGS[k]} · {v.lower()}" for k, v in locked.items())
         buttons = [btn(("✓ " if k == selected else "🔒 " if k in locked else "") + label, "tag_" + k)
@@ -118,6 +123,7 @@ async def show(update, context, page="help"):
         else:
             rows[-1].append(btn("Все команды", "all"))
         if page == "help":
+            rows.append([B("⭐ Донат ↗", url=f"https://t.me/{bot.username}?start=donat")])
             text = f"📋 <b>Помощь</b>\n\nВыбери раздел. Команды можно писать обычными словами в чате {CHAT_TAG}."
         else:
             title, body = GUIDE[page]
@@ -222,6 +228,9 @@ async def on_hub(update, context):
     if getattr(q.message,"business_connection_id",None):
         return await q.answer()
     if page.startswith("tag_"):
+        from services.member_tags import current as paid_tag
+        if paid_tag(uid):
+            return await q.answer("Сейчас действует личный тег из раздела «Донат».")
         touch(q.from_user)
         await q.answer(select_tag(urow(uid), page[4:]))
         return await show(update, context, "tags")

@@ -80,7 +80,8 @@ async def card(bot, uid, draft=None, *, frame=None, chat_id=None):
     from services.awards import overview
     from config import CHAT_ID, ALLOWED
     key = current(urow(uid))
-    info["personal"] = TAGS[key].split(" ", 1)[1] if key else ""
+    from services.member_tags import current as paid_tag
+    info["personal"] = paid_tag(uid) or (TAGS[key].split(" ", 1)[1] if key else "")
     info["award_count"], info["medals"] = overview(chat_id if chat_id in ALLOWED else CHAT_ID, uid)
     from services.market_view import logos
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='exchange_explore'").fetchone():

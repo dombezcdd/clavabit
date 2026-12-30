@@ -84,6 +84,9 @@ def _parse(payload):
 
 async def on_precheckout(update, context):
     q = update.pre_checkout_query
+    from handlers import member_tags
+    if (q.invoice_payload or "").startswith(member_tags.PREFIX):
+        return await member_tags.precheckout(q)
     if (q.invoice_payload or "").startswith("cwtop:"):          # пополнение баланса бота владельцем (для подарков)
         from core.utils import is_owner
         return await q.answer(ok=is_owner(q.from_user), error_message="Только для владельца")
@@ -96,6 +99,9 @@ async def on_precheckout(update, context):
 async def on_paid(update, context):
     m = update.effective_message
     sp = m.successful_payment
+    from handlers import member_tags
+    if (sp.invoice_payload or "").startswith(member_tags.PREFIX):
+        return await member_tags.paid(update, context)
     if (sp.invoice_payload or "").startswith("cwtop:"):
         return await m.reply_text(f"✅ Баланс бота пополнен на {sp.total_amount}⭐. Теперь подарки по кодовому слову оплачиваются с него.")
     parsed = _parse(sp.invoice_payload)

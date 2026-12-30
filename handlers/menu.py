@@ -52,7 +52,12 @@ SECTION_WORK = ("💼 <b>Работа и славКоины</b>\n"
 
 def menu_kb():
     return ReplyKeyboardMarkup([[MENU_BTNS[0], "⚙️ Настройки"], [MENU_BTNS[1], MENU_BTNS[2]], [MENU_BTNS[3], MENU_BTNS[4]],
-                                [MENU_BTNS[5], MENU_BTNS[6]]], resize_keyboard=True)
+                                [MENU_BTNS[5], MENU_BTNS[6]], ["⭐ Донат"]], resize_keyboard=True)
+
+
+async def games_help(msg):
+    return await msg.reply_text(SECTION_GAMES, parse_mode=HTML,
+                                link_preview_options=NOPREV, reply_markup=menu_kb())
 
 
 async def private_menu(update, context=None):
@@ -63,6 +68,13 @@ async def private_menu(update, context=None):
         if await accept(update, context):
             return
     key = re.sub(r"[^\w\s]", "", msg.text or "").strip().lower()
+    if key in ("меню", "главное меню"):
+        from handlers.basic import cmd_menu
+        return await cmd_menu(update, context)
+    if context:
+        from handlers.member_tags import private_text
+        if await private_text(update, context):
+            return
     if key in ("команды", "помощь", "настройки", "хелп"):
         from handlers.hub import show
         if not context:
@@ -78,6 +90,9 @@ async def private_menu(update, context=None):
         await show_partner(update, msg.get_bot())
         return
     text = next((v for k, v in sections.items() if key == k or key.endswith(" " + k)), None)
+    if text is SECTION_GAMES:
+        from handlers.game_cover import private
+        return await private(msg, lambda: games_help(msg))
     if text is HELP_TEXT and state_get("tgph_url"):
         await send_commands_link(update)
         return

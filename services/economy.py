@@ -140,7 +140,7 @@ def biz_blocked(uid, it):
     return st <= 0 or st > BIZ_MAX_GIFT_STARS
 
 
-def purchase_gift(uid, name, product, chat, mid):
+def purchase_gift(uid, name, product, chat, mid, *, expected=None):
     from services.finance import mark_gift_bought
     from core.durations import fmt_minutes
     _receipts()
@@ -154,11 +154,11 @@ def purchase_gift(uid, name, product, chat, mid):
         it = db.execute("SELECT * FROM shop_items WHERE id=? AND active=1", (product,)).fetchone()
         if not it:
             raise ValueError("Нет такого товара. Посмотри номера в «магазин».")
-        if it["stock"] == 0:
-            raise ValueError("Этот подарок закончился.")
         if high_blocked(it):
             raise ValueError(HIGH_MSG)
         stars = item_stars(it)
+        if not 1 <= stars <= 50:
+            raise ValueError("В магазине доступны подарки с номиналом от 1 до 50 ⭐.")
         if biz_blocked(uid, it):
             if not stars:
                 raise ValueError(f"У товара №{product} не указан номинал. Попроси владельца указать звёзды для этого товара.")
@@ -166,6 +166,8 @@ def purchase_gift(uid, name, product, chat, mid):
         if not isinstance(it["price"], int) or not 1 <= it["price"] <= 10**15:
             raise ValueError("Владельцу нужно проверить цену товара в монетах.")
         price = shop_price(it)
+        if expected is not None and expected != (it["id"], it["name"], stars, price):
+            raise ValueError("Цена или подарок изменились. Проверь ещё раз.")
         now = time.time()
         user = db.execute("SELECT coins, gift_until FROM users WHERE user_id=?", (uid,)).fetchone()
         if user is None:
@@ -178,8 +180,6 @@ def purchase_gift(uid, name, product, chat, mid):
             raise ValueError(f"Не хватает {price - balance} {COIN}. Цена · {price}, баланс · {balance}.")
         db.execute("UPDATE users SET coins=coins-? WHERE user_id=?", (price, uid))
         mark_gift_bought(uid)
-        if it["stock"] > 0:
-            db.execute("UPDATE shop_items SET stock=stock-1 WHERE id=?", (product,))
         oid = db.execute("""INSERT INTO orders(user_id,name,item,price,created,status)
                             VALUES(?,?,?,?,?,'new')""", (uid, name, it["name"], price, now)).lastrowid
         db.execute("INSERT INTO shop_receipt(order_id,product,nominal,source_chat,source_message) VALUES(?,?,?,?,?)",
