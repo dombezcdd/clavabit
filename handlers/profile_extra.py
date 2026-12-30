@@ -108,6 +108,9 @@ async def _form(update):
         await reply(update, "Не нашёл такого участника")
         return True
     c = clan_of(t.id)
+    from services.clan_cards import tag_of
+    tag = tag_of(db,c["id"]) if c else ""
+    clan_label = (f"[{tag}] " if tag else "") + (c["name"] if c else "")
     from handlers.finance import _send_photo
     from services.profile_flow import background
     from services.flow_details import form_card
@@ -126,7 +129,7 @@ async def _form(update):
             lines.append(f"{lab} · {esc(r[col])}")
     lines.extend(f"{label} · {esc(value)}" for label, value in facts)
     if c:
-        lines.append(f"Клан · «{esc(c['name'])}»")
+        lines.append(f"Клан · «{esc(clan_label)}»")
     if len(lines) == 2 and t.id == update.effective_user.id:
         lines.extend(["В анкете пока нет данных.", "",
                       "Добавь то, чем хочешь поделиться. Например, напиши «ник Алекс» или «звание Художник».",
@@ -136,7 +139,7 @@ async def _form(update):
     caption = "\n".join(lines)
     try:
         async with _form_render:
-            data = await asyncio.to_thread(form_card, name=name, subtitle=sub, clan=c["name"] if c else "",
+            data = await asyncio.to_thread(form_card, name=name, subtitle=sub, clan=clan_label,
                                            rep=r["rep"] or 0, facts=facts, background=background(t.id))
     except Exception:
         log.exception("Не удалось создать анкету")

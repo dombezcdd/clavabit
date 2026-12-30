@@ -330,6 +330,9 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if _cooldown(user.id, cmd_low):
         return
 
+    from handlers.clan_cards import handle as handle_clan_card
+    if await handle_clan_card(update, context, cmd_low, text):
+        return
     if await handle_monopoly_text(update, context, cmd_low):
         return
 
@@ -450,6 +453,14 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         mark_active(chat.id, user.id)
         record_activity(chat.id, user.id, msg.message_id, text, int(msg.date.timestamp()))
     events = add_counted(user.id, msg.message_id, is_reply, text)
+    if events is not None and not msg.sender_chat and not msg.via_bot:
+        from services.clan_hq import record as clan_dialogue
+        from database.db import db as clan_database
+        try:
+            clan_dialogue(clan_database,user.id,chat.id,msg.message_id,is_reply,int(msg.date.timestamp()))
+        except Exception:
+            from core.logger import log
+            log.exception("Кланы · не удалось учесть сообщение")
     if events is not None and len(text.split()) >= 5:
         from services.xp import bump
         bump(user.id, "longmsg")

@@ -219,6 +219,12 @@ def main():
     app.add_handler(CallbackQueryHandler(on_life_btn, pattern=r"^life:"))
     app.add_handler(CallbackQueryHandler(on_mono_btn, pattern=r"^mono:"))
     app.add_handler(CallbackQueryHandler(on_market_btn, pattern=r"^mk:"))
+    from handlers.clan_transfer import callback as clan_transfer_callback, PATTERN as transfer_pattern
+    app.add_handler(CallbackQueryHandler(clan_transfer_callback, pattern=transfer_pattern))
+    from handlers.clan_hq import callback as clan_hq_callback
+    app.add_handler(CallbackQueryHandler(clan_hq_callback, pattern=r"^chq:[0-9]+:[0-9]+:(?:room|back|goals|week|cancel|pick:[0-7]|put:[0-7]:[0-6]:(?:-1|[0-6])|remove:[0-9]+)$"))
+    from handlers.clan_cards import callback as clan_card_callback
+    app.add_handler(CallbackQueryHandler(clan_card_callback, pattern=r"^ccard:[0-9]{1,19}:(?:try|save|yes|no):[0-9]{1,19}$"))
     app.add_handler(CallbackQueryHandler(on_clan_btn, pattern=r"^cl:"))
     app.add_handler(CallbackQueryHandler(on_talk_btn, pattern=r"^talk:"))
     app.add_handler(CallbackQueryHandler(on_mafia_btn, pattern=r"^maf:"))

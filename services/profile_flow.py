@@ -73,6 +73,9 @@ async def card(bot, uid, draft=None, *, frame=None, chat_id=None):
     except Exception:
         avatar = None
     info = data(uid)
+    from services.clan_cards import tag_of
+    member = db.execute("SELECT clan_id FROM users WHERE user_id=?", (uid,)).fetchone()
+    info["clan_tag"] = tag_of(db,member[0]) if member else ""
     from services.profile_tags import current, TAGS
     from services.awards import overview
     from config import CHAT_ID, ALLOWED

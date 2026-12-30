@@ -64,7 +64,7 @@ def _wave(hex_color):
     return Image.composite(rgb, Image.new("RGB", COVER, DARK), _mask(False))
 
 
-def prepare_photo(data):
+def prepare_photo(data, dimensions=COVER):
     """Только статичное Telegram-фото. Фильтруем и храним одну и ту же область без EXIF."""
     with Image.open(BytesIO(data), formats=["JPEG", "PNG"]) as source:
         if source.width * source.height > 4_000_000 or getattr(source, "is_animated", False):
@@ -72,7 +72,7 @@ def prepare_photo(data):
         if min(source.size) < 160:
             raise ValueError("small photo")
         rgb = ImageOps.exif_transpose(source).convert("RGB")
-        art = ImageOps.fit(rgb, COVER, method=Image.Resampling.LANCZOS)
+        art = ImageOps.fit(rgb, dimensions, method=Image.Resampling.LANCZOS)
     buf = BytesIO()
     art.save(buf, "JPEG", quality=83)
     if buf.tell() > 512_000:
@@ -281,10 +281,16 @@ def render(info, avatar=None, theme="386EF3", photo=None):
     for index, sym in enumerate(info.get("logos", ())[:3]):
         badge = _company_logo(sym)
         im.paste(badge, (221 + index*73, 82), badge)
-    name, f = _fit(name, 88, 585 if info["owner"] else 640, "ExtraBold", 42)
+    tag = info.get("clan_tag")
+    reserved = round(_font(32,"Bold").getlength(f"[{tag}]"))+20 if tag else 0
+    name, f = _fit(name, 88, (585 if info["owner"] else 640)-reserved, "ExtraBold", 42)
     draw.text((52, 274), name, font=f, anchor="ls", fill=WHITE, stroke_width=int(bool(photo)), stroke_fill=DARK)
     if info["owner"]:
         _shape(im, "check", 77 + round(f.getlength(name)), 274-round(f.size*.34))
+    if tag:
+        x = 52 + round(f.getlength(name)) + (64 if info["owner"] else 18)
+        draw.text((x,274), f"[{tag}]", font=_font(32,"Bold"), anchor="ls", fill="#c6b6ff",
+                  stroke_width=int(bool(photo)), stroke_fill=DARK)
     sub, f = _fit(info["sub"], 26, 760, "Regular", 20)
     draw.text((57, 324), sub, fill=WHITE if photo else GRAY, font=f, anchor="ls",
               stroke_width=int(bool(photo)), stroke_fill=DARK)
